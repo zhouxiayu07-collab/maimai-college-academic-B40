@@ -131,7 +131,10 @@ GET /api/grades?secret_key=<SECRET_KEY>
 
 ## 安卓客户端（Capacitor）
 
-项目内置 Capacitor 6 安卓工程与 GitHub Actions 自动构建（`.github/workflows/android-apk.yml`），推送到 `main` 后可在仓库 Actions 页面下载 `USST-ACADEMIC-B40-debug-apk`。
+项目内置 Capacitor 6 安卓工程与 GitHub Actions 自动构建（`.github/workflows/android-apk.yml`）：
+
+- **直接下载安装包**：前往 [GitHub Releases](https://github.com/zhouxiayu07-collab/maimai-usst/releases/latest) 下载 `USST-ACADEMIC-B40.apk`（无需登录 GitHub）；
+- **最新构建产物**：每次推送到 `main` 也会在仓库 **Actions** 页面生成 `USST-ACADEMIC-B40-debug-apk`。
 
 本地打包命令：
 

@@ -1,6 +1,6 @@
 {
-  "name": "usst-lecture-table-calendar",
-  "version": "0.1.0",
+  "name": "usst-academic-b40",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",

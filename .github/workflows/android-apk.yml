@@ -6,6 +6,11 @@ on:
     branches:
       - main
       - master
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -41,9 +46,19 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Prepare APK filename
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk USST-ACADEMIC-B40.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: USST-ACADEMIC-B40-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: USST-ACADEMIC-B40.apk
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: USST-ACADEMIC-B40.apk
+          generate_release_notes: true
