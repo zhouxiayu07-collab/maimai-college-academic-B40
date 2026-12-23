@@ -1,0 +1,8 @@
+﻿<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">USST 路 ACADEMIC B40</string>
+    <string name="title_activity_main">USST 路 ACADEMIC B40</string>
+    <string name="package_name">cn.edu.tongji.academicb40</string>
+    <string name="custom_url_scheme">cn.edu.tongji.academicb40</string>
+</resources>
+

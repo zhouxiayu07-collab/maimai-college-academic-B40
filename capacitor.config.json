@@ -1,0 +1,13 @@
+{
+  "appId": "cn.edu.tongji.academicb40",
+  "appName": "TJU · ACADEMIC B40",
+  "webDir": "out",
+  "plugins": {
+    "CapacitorCookies": {
+      "enabled": true
+    },
+    "CapacitorHttp": {
+      "enabled": false
+    }
+  }
+}

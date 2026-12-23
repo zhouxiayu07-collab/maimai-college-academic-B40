@@ -1,0 +1,15 @@
+/node_modules
+/.next/
+/out/
+/build
+.DS_Store
+*.pem
+npm-debug.log*
+.env
+.env.local
+.api_stash_tmp/
+grades_out*.json
+mock_*.json
+android/.gradle/
+android/app/build/
+android/local.properties
