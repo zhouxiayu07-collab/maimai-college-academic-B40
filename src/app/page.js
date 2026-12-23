@@ -77,6 +77,16 @@ export default function UserCenterPage() {
         setAuthChecked(true);
     }, [router]);
 
+    useEffect(() => {
+        const onBack = (e) => {
+            if (dressOpen) { setDressOpen(false); e.preventDefault(); return; }
+            if (challengeOpen) { setChallengeOpen(false); e.preventDefault(); return; }
+            if (courseTuneOpen) { setCourseTuneOpen(false); e.preventDefault(); return; }
+        };
+        window.addEventListener('capacitor-back', onBack);
+        return () => window.removeEventListener('capacitor-back', onBack);
+    }, [dressOpen, challengeOpen, courseTuneOpen]);
+
     const b50 = useMemo(() => {
         if (!report) return null;
         return buildB50Data(report, {

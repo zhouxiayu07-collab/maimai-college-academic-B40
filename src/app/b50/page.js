@@ -178,6 +178,17 @@ export default function B50Page() {
         }, images);
     }, [b50Data, playerName, titleText, subTitleText, equippedPlate, equippedTitle, showPlate, images, plateThemeId, styleSeed, fontsReady]);
 
+    useEffect(() => {
+        const onBack = (e) => {
+            if (zoomSrc) {
+                setZoomSrc('');
+                e.preventDefault();
+            }
+        };
+        window.addEventListener('capacitor-back', onBack);
+        return () => window.removeEventListener('capacitor-back', onBack);
+    }, [zoomSrc]);
+
     const dark = theme === 'dark';
 
     const toggleTheme = () => {
@@ -192,8 +203,10 @@ export default function B50Page() {
         const fileName = `USST-ACADEMIC-B40-${b50Data?.totalRating || 0}.png`;
         if (isNativeMobile()) {
             try {
-                await saveAndSharePngNative(url, fileName);
-                setStatus('已导出高清成图，请选择保存至相册或分享');
+                const res = await saveAndSharePngNative(url, fileName);
+                setStatus(res?.savedToDocuments
+                    ? `已保存至 Documents/${fileName}，也可直接分享`
+                    : '已导出高清成图，请选择保存或分享');
             } catch (err) {
                 setStatus('导出失败：' + (err?.message || '请重试'));
             }

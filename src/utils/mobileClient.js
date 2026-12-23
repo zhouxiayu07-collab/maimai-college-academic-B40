@@ -233,50 +233,175 @@ async function fetchTronClassNative(expectedStudentId) {
         const sessionId = loginData?.session_id || '';
         let uid = Number(loginData?.user_id || loginData?.id || 0);
         let userNo = String(loginData?.user_no || '').trim();
-        const tronHeaders = { 'User-Agent': UA, Cookie: sessionId ? `session=${sessionId}` : '' };
+        const tronHeaders = sessionId ? { 'User-Agent': UA, Cookie: `session=${sessionId}` } : { 'User-Agent': UA };
+
+        const tronGet = async (path) => {
+            const r = await CapacitorHttp.get({ url: `${TRON_BASE}${path}`, headers: tronHeaders });
+            if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}`);
+            return typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+        };
+
+        const mapLimit = async (items, limit, worker) => {
+            const out = new Array(items.length);
+            let idx = 0;
+            const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+                while (idx < items.length) {
+                    const cur = idx++;
+                    out[cur] = await worker(items[cur], cur);
+                }
+            });
+            await Promise.all(runners);
+            return out;
+        };
+
+        const parseSub = (sub, deadlineIso) => {
+            const list = Array.isArray(sub) ? sub : (sub?.list || sub?.submissions || (sub && typeof sub === 'object' ? [sub] : []));
+            const rec = list.find(x => x && (x.submitted_at || x.created_at || x.updated_at || x.id || x.status === 'submitted' || x.score != null)) || null;
+            if (!rec) return { submitted: false, onTime: false, late: false, leadHours: null, score: null };
+            const status = String(rec.status || rec.state || '').toLowerCase();
+            if (/not_submitted|unsubmitted|draft/.test(status)) return { submitted: false, onTime: false, late: false, leadHours: null, score: null };
+            const subTime = rec.submitted_at || rec.updated_at || rec.created_at || null;
+            const dueMs = deadlineIso ? Date.parse(deadlineIso) : NaN;
+            const subMs = subTime ? Date.parse(subTime) : NaN;
+            let leadHours = null;
+            let late = Boolean(rec.is_late || rec.late);
+            if (Number.isFinite(dueMs) && Number.isFinite(subMs)) {
+                leadHours = (dueMs - subMs) / 3600000;
+                if (leadHours < 0) late = true;
+            }
+            const rawScore = rec.score ?? rec.final_score ?? rec.grade ?? null;
+            const score = rawScore !== null && rawScore !== '' && Number.isFinite(Number(rawScore)) ? Number(rawScore) : null;
+            return { submitted: true, onTime: !late, late, leadHours, score };
+        };
+
+        const fetchHw = async (courseId) => {
+            try {
+                const actRes = await tronGet(`/api/courses/${courseId}/activities`);
+                const acts = Array.isArray(actRes) ? actRes : (actRes?.activities || actRes?.data || []);
+                const hwActs = acts.filter(a => String(a?.type || '').toLowerCase() === 'homework');
+                if (!hwActs.length) return { total: 0, submitted: 0, onTime: 0, late: 0, missed: 0, allSubmitted: false, allOnTime: false, hwSyncBadge: null, avgScore: null };
+                const states = await mapLimit(hwActs, 4, async (act) => {
+                    const actId = Number(act?.id || 0);
+                    if (!actId) return { submitted: false, onTime: false, late: false, leadHours: null, score: null };
+                    const deadline = act?.end_time || act?.deadline || act?.due_date || null;
+                    try {
+                        const sub = await tronGet(`/api/course/activities/${actId}/students/${uid}/submission`);
+                        return parseSub(sub, deadline);
+                    } catch {
+                        return { submitted: false, onTime: false, late: false, leadHours: null, score: null };
+                    }
+                });
+                let submitted = 0, onTime = 0, late = 0, early1d = 0, early2d = 0, withDeadline = 0;
+                const scores = [];
+                for (const s of states) {
+                    if (s?.submitted) {
+                        submitted++;
+                        if (s.onTime) onTime++;
+                        if (s.late) late++;
+                        if (s.leadHours != null) {
+                            withDeadline++;
+                            if (s.leadHours >= 24) early1d++;
+                            if (s.leadHours >= 48) early2d++;
+                        }
+                    }
+                    if (s?.score != null) scores.push(s.score);
+                }
+                const total = hwActs.length;
+                const allSubmitted = total > 0 && submitted === total;
+                const hwSyncBadge = !allSubmitted
+                    ? null
+                    : (withDeadline === total && early2d === total)
+                        ? 'FDX+'
+                        : (withDeadline === total && early1d === total)
+                            ? 'FS'
+                            : 'SYNC';
+                return {
+                    total,
+                    submitted,
+                    onTime,
+                    late,
+                    missed: Math.max(0, total - submitted),
+                    allSubmitted,
+                    allOnTime: allSubmitted && late === 0,
+                    hwSyncBadge,
+                    avgScore: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
+                };
+            } catch {
+                return null;
+            }
+        };
+
+        const fetchExams = async (courseId) => {
+            try {
+                const exRes = await tronGet(`/api/courses/${courseId}/exams`);
+                const exams = Array.isArray(exRes) ? exRes : (exRes?.exams || exRes?.data || []);
+                if (!exams.length) return { total: 0, submitted: 0, avgScore: null };
+                const results = await mapLimit(exams, 4, async (ex) => {
+                    const exId = Number(ex?.id || 0);
+                    if (!exId) return { submitted: false, score: null };
+                    try {
+                        const subRes = await tronGet(`/api/exams/${exId}/submissions`);
+                        const subs = Array.isArray(subRes) ? subRes : (subRes?.submissions || subRes?.data || []);
+                        if (!subs.length) return { submitted: false, score: null };
+                        const scores = subs.map(s => Number(s?.score ?? s?.final_score ?? NaN)).filter(Number.isFinite);
+                        return { submitted: true, score: scores.length ? Math.max(...scores) : null };
+                    } catch {
+                        return { submitted: false, score: null };
+                    }
+                });
+                const scores = results.map(r => r.score).filter(s => s != null);
+                return {
+                    total: exams.length,
+                    submitted: results.filter(r => r.submitted).length,
+                    avgScore: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
+                };
+            } catch {
+                return null;
+            }
+        };
 
         if (!uid || !userNo) {
-            const meRes = await CapacitorHttp.get({ url: `${TRON_BASE}/api/users/me`, headers: tronHeaders });
-            const me = typeof meRes.data === 'string' ? JSON.parse(meRes.data) : meRes.data;
-            if (!uid) uid = Number(me?.id || me?.user?.id || 0);
-            if (!userNo) userNo = String(me?.user_no || me?.student_no || me?.user?.user_no || '').trim();
+            try {
+                const me = await tronGet('/api/users/me');
+                if (!uid) uid = Number(me?.id || me?.user?.id || 0);
+                if (!userNo) userNo = String(me?.user_no || me?.student_no || me?.user?.user_no || '').trim();
+            } catch {}
         }
         if (expectedStudentId && userNo && userNo !== 'null' && userNo.toLowerCase() !== String(expectedStudentId).trim().toLowerCase()) {
             return { ok: false, source: 'tronclass', courses: [], message: '一网畅学账号不一致' };
         }
-        const coursesRes = await CapacitorHttp.get({ url: `${TRON_BASE}/api/my-courses`, headers: tronHeaders });
-        const rawData = typeof coursesRes.data === 'string' ? JSON.parse(coursesRes.data) : coursesRes.data;
+        const rawData = await tronGet('/api/my-courses');
         const rawCourses = Array.isArray(rawData) ? rawData : (rawData?.courses || rawData?.data || []);
 
-        const courses = [];
-        for (const c of rawCourses) {
+        const courses = (await mapLimit(rawCourses, 4, async (c) => {
             const courseId = Number(c?.id || c?.course_id || 0);
             const courseName = String(c?.name || c?.course_name || '').trim();
-            if (!courseId || !courseName) continue;
-            const termHint = String(c?.semester?.name || c?.academic_year?.name || c?.term || '').trim();
-            let total = 0, present = 0, absent = 0, late = 0, leave = 0, earlyLeave = 0;
-            try {
-                const rr = await CapacitorHttp.get({ url: `${TRON_BASE}/api/course/${courseId}/student/${uid}/rollcalls`, headers: tronHeaders });
-                const rd = typeof rr.data === 'string' ? JSON.parse(rr.data) : rr.data;
-                const list = Array.isArray(rd) ? rd : (rd?.rollcalls || rd?.data || []);
-                total = list.length;
-                for (const item of list) {
-                    const st = String(item?.status || item?.state || '').toLowerCase();
-                    if (/on_call|present|normal|sign|attend/.test(st)) present++;
-                    else if (/absent|miss|unattend/.test(st)) absent++;
-                    else if (/late/.test(st)) late++;
-                    else if (/leave|excuse/.test(st)) leave++;
-                    else if (/early/.test(st)) earlyLeave++;
-                }
-            } catch {}
-            courses.push({
+            if (!courseId || !courseName) return null;
+            const termHint = String(c?.semester?.name || c?.semester?.code || c?.academic_year?.name || c?.term || '').trim();
+            const [rollRes, homework, exams] = await Promise.all([
+                tronGet(`/api/course/${courseId}/student/${uid}/rollcalls`).catch(() => []),
+                fetchHw(courseId),
+                fetchExams(courseId),
+            ]);
+            const list = Array.isArray(rollRes) ? rollRes : (rollRes?.rollcalls || rollRes?.data || []);
+            let present = 0, absent = 0, late = 0, leave = 0, earlyLeave = 0;
+            for (const item of list) {
+                const st = String(item?.status || item?.state || '').toLowerCase();
+                if (/on_call|present|normal|sign|attend/.test(st)) present++;
+                else if (/absent|miss|unattend/.test(st)) absent++;
+                else if (/late/.test(st)) late++;
+                else if (/leave|excuse/.test(st)) leave++;
+                else if (/early/.test(st)) earlyLeave++;
+            }
+            return {
                 courseId, courseName, normName: normalizeCourseName(courseName), termHint,
-                total, present, absent, late, leave, earlyLeave,
+                total: list.length, present, absent, late, leave, earlyLeave,
                 fullAttendance: absent === 0,
-                homework: null,
-                exams: null,
-            });
-        }
+                homework,
+                exams,
+            };
+        })).filter(Boolean);
+
         return {
             ok: true,
             source: 'tronclass',
@@ -296,20 +421,46 @@ function matchAttendance(built, tronResult) {
     const byCourseKey = {};
     const detailsByCourseKey = {};
     let matchedCount = 0;
+
+    const termCompatible = (sem, c, tc) => {
+        if (!tc.termHint) return true;
+        const hint = tc.termHint.replace(/\s+/g, '');
+        const y = String(c.yearCode || c.year || '').slice(0, 4);
+        const sTitle = String(sem?.title || '');
+        if (y && /\d{4}/.test(hint) && !hint.includes(y)) return false;
+        const semNum = String(c.semester || '');
+        if (semNum && /第([123])学期/.test(hint)) {
+            if (hint.match(/第([123])学期/)?.[1] !== semNum) return false;
+        }
+        if (sTitle && /第([123])学期/.test(sTitle) && /第([123])学期/.test(hint)) {
+            if (sTitle.match(/第([123])学期/)?.[1] !== hint.match(/第([123])学期/)?.[1]) return false;
+        }
+        return true;
+    };
+
     for (const sem of built?.semesters || []) {
         for (const c of sem.courses || []) {
             const key = `${c.yearCode || ''}-${c.semesterCode || ''}-${c.courseId || c.courseName}`;
             const targetNorm = normalizeCourseName(c.courseName);
             if (!targetNorm) continue;
-            const exact = tronResult.courses.filter(tc => tc.normName === targetNorm);
-            let matched = exact.length === 1 ? exact[0] : null;
+            const exactAll = tronResult.courses.filter(tc => tc.normName === targetNorm);
+            const exactTerm = exactAll.filter(tc => termCompatible(sem, c, tc));
+            let matched = exactTerm.length === 1 ? exactTerm[0] : (exactAll.length === 1 ? exactAll[0] : null);
             if (!matched && targetNorm.length >= 2) {
-                const sub = tronResult.courses.filter(tc => tc.normName && tc.normName.length >= 2 && (tc.normName.includes(targetNorm) || targetNorm.includes(tc.normName)));
-                if (sub.length === 1) matched = sub[0];
+                const subAll = tronResult.courses.filter(tc => tc.normName && tc.normName.length >= 2 && (tc.normName.includes(targetNorm) || targetNorm.includes(tc.normName)));
+                const subTerm = subAll.filter(tc => termCompatible(sem, c, tc));
+                if (subTerm.length === 1) matched = subTerm[0];
+                else if (subTerm.length === 0 && subAll.length === 1) matched = subAll[0];
             }
-            if (!matched || matched.total <= 0) continue;
+            if (!matched) continue;
+
+            const hasRoll = matched.total > 0;
+            const hasHw = Boolean(matched.homework && matched.homework.total > 0);
+            const hasExam = Boolean(matched.exams && matched.exams.total > 0);
+            if (!hasRoll && !hasHw && !hasExam) continue;
+
             matchedCount++;
-            byCourseKey[key] = matched.absent === 0;
+            if (hasRoll) byCourseKey[key] = matched.absent === 0;
             detailsByCourseKey[key] = {
                 total: matched.total,
                 present: matched.present,
@@ -317,10 +468,11 @@ function matchAttendance(built, tronResult) {
                 late: matched.late,
                 leave: matched.leave,
                 earlyLeave: matched.earlyLeave,
-                homework: null,
-                exams: null,
-                hwAllSubmitted: false,
-                hwSyncBadge: null,
+                homework: matched.homework || null,
+                exams: matched.exams || null,
+                hwAllSubmitted: Boolean(matched.homework?.allSubmitted),
+                hwSyncBadge: matched.homework?.hwSyncBadge || null,
+                hwSync: Boolean(matched.homework?.allSubmitted),
                 source: 'tronclass',
             };
         }
@@ -503,20 +655,31 @@ export async function fetchImageDataUrlNative(url) {
 }
 
 /**
- * 安卓原生保存高清 PNG 并唤起系统分享/保存面板
+ * 安卓原生保存高清 PNG：同时写入 Documents 目录（防国产 ROM 分享面板缺「保存」项）并唤起系统分享面板
  */
 export async function saveAndSharePngNative(dataUrl, fileName) {
     const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+    let savedToDocuments = false;
+    try {
+        await Filesystem.writeFile({
+            path: fileName,
+            data: base64,
+            directory: Directory.Documents,
+        });
+        savedToDocuments = true;
+    } catch {}
     const saved = await Filesystem.writeFile({
         path: fileName,
         data: base64,
         directory: Directory.Cache,
     });
-    await Share.share({
-        title: 'USST · ACADEMIC B40',
-        text: '我的上理工 B40 学业成绩图',
-        url: saved.uri,
-        dialogTitle: '保存或分享 B40 成绩图',
-    });
-    return saved.uri;
+    try {
+        await Share.share({
+            title: 'USST · ACADEMIC B40',
+            text: '我的上理工 B40 学业成绩图',
+            url: saved.uri,
+            dialogTitle: '保存或分享 B40 成绩图',
+        });
+    } catch {}
+    return { uri: saved.uri, savedToDocuments };
 }

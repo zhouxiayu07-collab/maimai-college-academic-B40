@@ -88,7 +88,10 @@ export function getTheme() {
 
 export function saveTheme(theme) {
     if (typeof window === 'undefined') return;
-    try { localStorage.setItem(KEYS.THEME, theme); } catch {}
+    try {
+        localStorage.setItem(KEYS.THEME, theme);
+        window.dispatchEvent(new CustomEvent('usst-theme-change', { detail: theme }));
+    } catch {}
 }
 
 export function getRememberedAccount() {
