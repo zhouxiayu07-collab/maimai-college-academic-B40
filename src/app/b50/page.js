@@ -11,6 +11,7 @@ import {
     getTheme, saveTheme,
 } from '@/utils/storage';
 import { isNativeMobile, fetchImageDataUrlNative, saveAndSharePngNative } from '@/utils/mobileClient';
+import ASSET_MANIFEST from '../../../public/assets/manifest.json';
 
 const AP_GPA_THRESHOLD = 4.5; // 固定满绩线 4.5（95 分）
 
@@ -123,24 +124,8 @@ export default function B50Page() {
             if (img) setImages(prev => ({ ...prev, dividerChara: img }));
         });
 
-        // 出图前加载用户选定的姓名框/头像，未指定时自动随机搭配
-        fetch('/assets/manifest.json')
-            .then(r => r.json())
-            .then(mf => {
-                applyRandomAssets(mf, userHasAv, prefs.selectedPlateUrl || '', prefs.selectedIconUrl || '');
-            })
-            .catch(() => {
-                if (prefs.selectedPlateUrl) {
-                    loadImageFromSrc(prefs.selectedPlateUrl).then(img => {
-                        if (img) setImages(prev => ({ ...prev, plate: img }));
-                    });
-                }
-                if (!userHasAv && prefs.selectedIconUrl) {
-                    loadImageFromSrc(prefs.selectedIconUrl).then(img => {
-                        if (img) setImages(prev => ({ ...prev, avatar: img }));
-                    });
-                }
-            });
+        // 出图前加载用户选定的姓名框/头像，未指定时自动随机搭配（直接读取静态打包的 manifest，无需 fetch）
+        applyRandomAssets(ASSET_MANIFEST, userHasAv, prefs.selectedPlateUrl || '', prefs.selectedIconUrl || '');
 
         // 优先使用登录抓取到的成绩，其次回退到本地预览文件
         const cached = getStoredReport();

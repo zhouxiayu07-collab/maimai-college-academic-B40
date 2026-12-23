@@ -1,6 +1,6 @@
 {
   "appId": "cn.edu.usst.academicb40",
-  "appName": "USST B40",
+  "appName": "USST · ACADEMIC B40",
   "webDir": "out",
   "server": {
     "androidScheme": "https"
@@ -10,7 +10,7 @@
       "enabled": true
     },
     "CapacitorHttp": {
-      "enabled": true
+      "enabled": false
     }
   }
 }

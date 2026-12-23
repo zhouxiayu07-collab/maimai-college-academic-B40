@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">USST B40</string>
-    <string name="title_activity_main">USST B40</string>
+    <string name="app_name">USST · ACADEMIC B40</string>
+    <string name="title_activity_main">USST · ACADEMIC B40</string>
     <string name="package_name">cn.edu.usst.academicb40</string>
     <string name="custom_url_scheme">cn.edu.usst.academicb40</string>
 </resources>

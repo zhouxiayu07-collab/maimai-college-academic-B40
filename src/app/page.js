@@ -5,10 +5,18 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
     getProfile, saveProfile,
-    getStoredReport, clearStoredReport,
+    getStoredReport, saveStoredReport, clearStoredReport,
     getB50Prefs, saveB50Prefs, clearB50Prefs,
     getTheme, saveTheme,
 } from '@/utils/storage';
+import {
+    isNativeMobile,
+    clearNativeCookies,
+    nativeRefreshGradesWithSession,
+    nativeIdsLoginAndFetch,
+} from '@/utils/mobileClient';
+import { getSessionCreds, clearSessionCreds } from '@/utils/sessionCreds';
+import ASSET_MANIFEST from '../../public/assets/manifest.json';
 import { buildB50Data } from '@/utils/rating';
 
 function fileToDataUrl(file) {
@@ -48,21 +56,26 @@ export default function UserCenterPage() {
     const [dressOpen, setDressOpen] = useState(false);
     const [dressTab, setDressTab] = useState('plates');
     const [dressQuery, setDressQuery] = useState('');
-    const [manifest, setManifest] = useState({ plates: [], danPlates: {}, icons: [], frames: [] });
+    const [manifest] = useState(() => ASSET_MANIFEST || { plates: [], danPlates: {}, icons: [], frames: [] });
     const [customPlateUrl, setCustomPlateUrl] = useState('');
     const [customIconUrl, setCustomIconUrl] = useState('');
+    const [refreshing, setRefreshing] = useState(false);
+    const [refreshMsg, setRefreshMsg] = useState('');
+    const [authChecked, setAuthChecked] = useState(false);
 
     useEffect(() => {
         setTheme(getTheme());
         const p = getProfile();
         setProfile(p);
-        setReport(getStoredReport());
+        const stored = getStoredReport();
         setPrefs(getB50Prefs());
-        fetch('/assets/manifest.json')
-            .then(r => r.json())
-            .then(mf => setManifest(mf || { plates: [], danPlates: {}, icons: [] }))
-            .catch(() => {});
-    }, []);
+        if (!stored?.semesters?.length) {
+            router.replace('/login');
+            return;
+        }
+        setReport(stored);
+        setAuthChecked(true);
+    }, [router]);
 
     const b50 = useMemo(() => {
         if (!report) return null;
@@ -145,20 +158,69 @@ export default function UserCenterPage() {
         setPrefs(next);
     };
 
+    const handleRefreshGrades = async () => {
+        if (refreshing) return;
+        setRefreshing(true);
+        setRefreshMsg('');
+        try {
+            let nextData = null;
+            const creds = getSessionCreds();
+            if (isNativeMobile()) {
+                try {
+                    nextData = await nativeRefreshGradesWithSession(report?.studentId || creds?.username || '');
+                } catch {
+                    if (creds) {
+                        nextData = await nativeIdsLoginAndFetch(creds.username, creds.password);
+                    }
+                }
+            } else if (creds) {
+                const res = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: creds.username, password: creds.password, method: 'ids' }),
+                });
+                const json = await res.json();
+                if (res.ok && json.code === 200) nextData = json.data;
+            }
+            if (!nextData) {
+                router.push('/login');
+                return;
+            }
+            saveStoredReport(nextData);
+            setReport(nextData);
+            if (nextData?.attendance?.byCourseKey && Object.keys(nextData.attendance.byCourseKey).length > 0) {
+                const merged = { ...(prefs.attendanceMap || {}), ...nextData.attendance.byCourseKey };
+                setPrefs(saveB50Prefs({ attendanceMap: merged }));
+            }
+            setRefreshMsg('成绩已更新');
+            setTimeout(() => setRefreshMsg(''), 2500);
+        } catch (err) {
+            setRefreshMsg(err?.message || '刷新失败，请重新登录');
+            setTimeout(() => setRefreshMsg(''), 3000);
+        } finally {
+            setRefreshing(false);
+        }
+    };
+
     const handleLogout = () => {
         clearStoredReport();
         clearB50Prefs();
+        clearSessionCreds();
+        clearNativeCookies();
         saveProfile({ avatarDataUrl: '', nickname: '' });
         setProfile(getProfile());
         setPrefs(getB50Prefs());
         setReport(null);
+        router.replace('/login');
     };
 
-    const displayName = report
-        ? (profile.nickname && !/^\d{8,}$/.test(profile.nickname.trim())
-            ? profile.nickname
-            : (report.studentName || 'USSTer'))
-        : (profile.nickname || '请先登录');
+    const displayName = (profile.nickname && !/^\d{8,}$/.test(profile.nickname.trim()))
+        ? profile.nickname.trim()
+        : 'USSTer';
+
+    if (!authChecked) {
+        return <div className={`min-h-screen ${dark ? 'bg-[#14141a]' : 'bg-[#fdf2f8]'}`} />;
+    }
 
     return (
         <div className={`min-h-screen flex flex-col transition-colors duration-200 ${
@@ -361,14 +423,15 @@ export default function UserCenterPage() {
 
                             <div className={`grid grid-cols-2 gap-3 pt-3 border-t ${dark ? 'border-[#2e3040]' : 'border-slate-200'}`}>
                                 <button
-                                    onClick={() => router.push('/login')}
-                                    className={`rounded-full py-2.5 text-sm font-semibold border transition ${
+                                    onClick={handleRefreshGrades}
+                                    disabled={refreshing}
+                                    className={`rounded-full py-2.5 text-sm font-semibold border transition disabled:opacity-50 ${
                                         dark
                                             ? 'bg-[#20212b] border-[#313347] text-slate-200 hover:bg-[#2a2c3a]'
                                             : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                                     }`}
                                 >
-                                    重新拉取成绩
+                                    {refreshing ? '正在拉取…' : (refreshMsg || '重新拉取成绩')}
                                 </button>
                                 <button
                                     onClick={handleLogout}

@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
     getRememberedAccount, saveRememberedAccount,
-    saveStoredReport, saveProfile, saveB50Prefs, clearB50Prefs,
+    getStoredReport, saveStoredReport, saveProfile, saveB50Prefs, clearB50Prefs,
     getTheme,
 } from '@/utils/storage';
 import { isNativeMobile, nativeIdsLoginAndFetch } from '@/utils/mobileClient';
+import { setSessionCreds } from '@/utils/sessionCreds';
 
 export default function LoginPage() {
     const router = useRouter();
@@ -20,9 +21,11 @@ export default function LoginPage() {
     const [remember, setRemember] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [hasReport, setHasReport] = useState(false);
 
     useEffect(() => {
         setTheme(getTheme());
+        setHasReport(Boolean(getStoredReport()?.semesters?.length));
         const saved = getRememberedAccount();
         if (saved?.remember) {
             setRemember(true);
@@ -58,14 +61,15 @@ export default function LoginPage() {
             }
             saveStoredReport(reportData);
             clearB50Prefs();
+            setSessionCreds(username.trim(), password);
             // 若成功从一网畅学同步到考勤，自动回填到 attendanceMap（无旷课=全勤FC，有旷课=取消FC）
             if (reportData?.attendance?.byCourseKey && Object.keys(reportData.attendance.byCourseKey).length > 0) {
                 saveB50Prefs({ attendanceMap: reportData.attendance.byCourseKey });
             }
-            // 重置旧头像与旧 ID，仅使用当前登录用户的姓名（绝不默认填入学号）
+            // 不自动将教务真实姓名填入昵称，保持留空（默认显示 USSTer，由用户自行设置）
             saveProfile({
                 avatarDataUrl: '',
-                nickname: reportData.studentName || '',
+                nickname: '',
             });
             saveRememberedAccount(
                 remember ? { remember: true, username: username.trim(), method } : { remember: false, username: '', method: 'ids' }
@@ -82,19 +86,21 @@ export default function LoginPage() {
         <div className={`min-h-screen relative overflow-hidden flex flex-col transition-colors ${
             dark ? 'bg-[#14141a] text-slate-100' : 'bg-gradient-to-br from-[#fdf2f8] via-[#f5f7ff] to-[#f0f9ff] text-slate-800'
         }`}>
-            {/* 左上返回按钮（参考 EasyMai 登录页） */}
+            {/* 左上返回按钮（仅已有登录数据时显示，避免未登录时循环回跳） */}
             <header className="h-14 flex items-center px-3 z-10">
-                <Link
-                    href="/"
-                    aria-label="返回用户中心"
-                    className={`w-10 h-10 rounded-full flex items-center justify-center transition ${
-                        dark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-black/5 text-slate-700'
-                    }`}
-                >
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M15 18l-6-6 6-6" />
-                    </svg>
-                </Link>
+                {hasReport && (
+                    <Link
+                        href="/"
+                        aria-label="返回用户中心"
+                        className={`w-10 h-10 rounded-full flex items-center justify-center transition ${
+                            dark ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-black/5 text-slate-700'
+                        }`}
+                    >
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M15 18l-6-6 6-6" />
+                        </svg>
+                    </Link>
+                )}
             </header>
 
             {/* 居中登录卡片 */}

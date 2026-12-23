@@ -1,10 +1,11 @@
 'use client';
 
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor, CapacitorCookies, CapacitorHttp } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 
-const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+// 与服务端 api.config.js 保持一致的桌面端 UA，避免 ids6 返回移动端加密登录页模板
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36 Edg/96.0.1054.62';
 const IDS_JWGL_URL = 'https://jwgl.usst.edu.cn/sso/jziotlogin';
 const NEED_CAPTCHA_URL = 'https://ids6.usst.edu.cn/authserver/needCaptcha.html';
 const CAPTCHA_URL = 'https://ids6.usst.edu.cn/authserver/captcha.html';
@@ -148,7 +149,8 @@ async function followNative(url, maxHops = 15) {
     let cur = url;
     let res = null;
     for (let i = 0; i < maxHops; i++) {
-        cur = cur.replace(/^http:\/\/([a-z0-9.-]*\.usst\.edu\.cn)/i, 'https://$1');
+        // 与 ids_sso.js 保持一致：仅升级 jwgl 为 https，ehall 允许按原协议跳转（network_security_config 已放行 *.usst.edu.cn）
+        cur = cur.replace('http://jwgl.usst.edu.cn', 'https://jwgl.usst.edu.cn');
         res = await CapacitorHttp.get({
             url: cur,
             headers: { 'User-Agent': UA },
@@ -326,70 +328,16 @@ function matchAttendance(built, tronResult) {
     return { ok: true, source: 'tronclass', summary: { ...tronResult.summary, matchedCount }, byCourseKey, detailsByCourseKey };
 }
 
-/**
- * 安卓原生统一身份认证登录 + 抓取全部成绩 + 培养方案 + 一网畅学考勤
- */
-export async function nativeIdsLoginAndFetch(username, password) {
-    const { res: pageRes, url: loginUrl } = await followNative(IDS_JWGL_URL);
-    const html = typeof pageRes.data === 'string' ? pageRes.data : String(pageRes.data || '');
+export async function clearNativeCookies() {
+    if (!isNativeMobile()) return;
+    try {
+        await CapacitorCookies.clearAllCookies();
+        // Android WebView removeAllCookies 是异步的，短暂等待落盘避免竞态
+        await new Promise(r => setTimeout(r, 150));
+    } catch {}
+}
 
-    const getValue = (name) => {
-        const m = html.match(new RegExp('<input[^>]*name="' + name + '"[^>]*>'));
-        const v = m && m[0].match(/value="([^"]*)"/);
-        return v ? v[1] : '';
-    };
-
-    const needCapRes = await CapacitorHttp.get({
-        url: `${NEED_CAPTCHA_URL}?username=${encodeURIComponent(username)}&_=${Date.now()}`,
-        headers: { 'User-Agent': UA },
-    });
-    const needCaptcha = String(needCapRes.data || '').trim() === 'true';
-
-    const form = {
-        username,
-        password,
-        lt: getValue('lt'),
-        dllt: getValue('dllt'),
-        execution: getValue('execution'),
-        _eventId: getValue('_eventId'),
-        rmShown: getValue('rmShown'),
-    };
-
-    if (needCaptcha) {
-        const capImg = await CapacitorHttp.get({
-            url: `${CAPTCHA_URL}?ts=${Math.floor(Date.now() / 1000)}`,
-            headers: { 'User-Agent': UA },
-            responseType: 'blob',
-        });
-        const b64 = String(capImg.data || '').replace(/^data:image\/\w+;base64,/, '');
-        const solvedRes = await CapacitorHttp.post({
-            url: CAPTCHA_API,
-            headers: { 'Content-Type': 'text/plain' },
-            data: b64,
-        });
-        const solved = typeof solvedRes.data === 'string' ? JSON.parse(solvedRes.data) : solvedRes.data;
-        if (solved?.code !== 0) throw new Error('验证码识别失败，请稍后重试');
-        form.captchaResponse = String(solved.result || '').toLowerCase();
-    }
-
-    const postRes = await CapacitorHttp.post({
-        url: loginUrl,
-        headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' },
-        data: new URLSearchParams(form).toString(),
-        disableRedirects: true,
-    });
-    if (postRes.status !== 302) {
-        const text = typeof postRes.data === 'string' ? postRes.data : '';
-        const m = text.match(/id="(?:msg|showErrorTip)"[^>]*>([^<]*)/);
-        throw new Error('统一身份认证登录失败：' + ((m && m[1].trim()) || '账号或密码错误'));
-    }
-
-    const nextLoc = getHeader(postRes.headers, 'location');
-    const { url: finalUrl } = await followNative(new URL(nextLoc, loginUrl).href);
-    if (!finalUrl.startsWith('https://jwgl.usst.edu.cn/jwglxt/')) {
-        throw new Error('登录后未进入教务系统');
-    }
-
+async function fetchGradesAndExtrasNative(username) {
     const gradeRes = await CapacitorHttp.post({
         url: GRADE_URL,
         headers: {
@@ -408,8 +356,15 @@ export async function nativeIdsLoginAndFetch(username, password) {
             'queryModel.sortOrder': 'asc',
         }).toString(),
     });
+    const rawText = typeof gradeRes.data === 'string' ? gradeRes.data : JSON.stringify(gradeRes.data || '');
+    if (!rawText.trimStart().startsWith('{')) {
+        throw new Error('SESSION_EXPIRED');
+    }
     const gradeJson = typeof gradeRes.data === 'string' ? JSON.parse(gradeRes.data) : gradeRes.data;
-    const rawItems = gradeJson?.items || [];
+    if (!Array.isArray(gradeJson?.items)) {
+        throw new Error('SESSION_EXPIRED');
+    }
+    const rawItems = gradeJson.items;
 
     let curriculum = null;
     try {
@@ -451,6 +406,85 @@ export async function nativeIdsLoginAndFetch(username, password) {
         attendance,
         ...built,
     };
+}
+
+/**
+ * 复用当前原生 Cookie 会话直接刷新成绩（无需重输密码；会话失效时抛出 SESSION_EXPIRED）
+ */
+export async function nativeRefreshGradesWithSession(username) {
+    return fetchGradesAndExtrasNative(username);
+}
+
+/**
+ * 安卓原生统一身份认证登录 + 抓取全部成绩 + 培养方案 + 一网畅学考勤
+ */
+export async function nativeIdsLoginAndFetch(username, password) {
+    // 每次登录前清空全局 CookieManager，等价于服务端 new CookieJar()，防止旧会话残留干扰 CAS 认证
+    await clearNativeCookies();
+
+    const { res: pageRes, url: loginUrl } = await followNative(IDS_JWGL_URL);
+    const html = typeof pageRes.data === 'string' ? pageRes.data : String(pageRes.data || '');
+
+    const getValue = (name) => {
+        const m = html.match(new RegExp('<input[^>]*name="' + name + '"[^>]*>'));
+        const v = m && m[0].match(/value="([^"]*)"/);
+        return v ? v[1] : '';
+    };
+
+    const needCapRes = await CapacitorHttp.get({
+        url: `${NEED_CAPTCHA_URL}?username=${encodeURIComponent(username)}&_=${Date.now()}`,
+        headers: { 'User-Agent': UA },
+    });
+    const needCaptcha = String(needCapRes.data || '').trim() === 'true';
+
+    const form = {
+        username,
+        password,
+        lt: getValue('lt'),
+        dllt: getValue('dllt'),
+        execution: getValue('execution'),
+        _eventId: getValue('_eventId'),
+        rmShown: getValue('rmShown'),
+    };
+
+    if (needCaptcha) {
+        const capImg = await CapacitorHttp.get({
+            url: `${CAPTCHA_URL}?ts=${Math.floor(Date.now() / 1000)}`,
+            headers: { 'User-Agent': UA },
+            responseType: 'blob',
+        });
+        const b64 = String(capImg.data || '').replace(/^data:image\/\w+;base64,/, '').replace(/\s+/g, '');
+        const solvedRes = await CapacitorHttp.post({
+            url: CAPTCHA_API,
+            headers: { 'Content-Type': 'text/plain' },
+            data: b64,
+        });
+        const solved = typeof solvedRes.data === 'string' ? JSON.parse(solvedRes.data) : solvedRes.data;
+        if (solved?.code !== 0) throw new Error('验证码识别失败，请稍后重试');
+        form.captchaResponse = String(solved.result || '').toLowerCase();
+    }
+
+    const postRes = await CapacitorHttp.post({
+        url: loginUrl,
+        headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' },
+        data: new URLSearchParams(form).toString(),
+        disableRedirects: true,
+    });
+    if (postRes.status !== 302) {
+        const text = typeof postRes.data === 'string' ? postRes.data : '';
+        const m = text.match(/id="(?:msg|showErrorTip)"[^>]*>([^<]*)/);
+        const detail = (m && m[1].trim())
+            || `未重定向 (HTTP ${postRes.status}, lt=${form.lt ? 'ok' : 'empty'}, cap=${needCaptcha ? 'y' : 'n'})`;
+        throw new Error('统一身份认证登录失败：' + detail);
+    }
+
+    const nextLoc = getHeader(postRes.headers, 'location');
+    const { url: finalUrl } = await followNative(new URL(nextLoc, loginUrl).href);
+    if (!finalUrl.startsWith('https://jwgl.usst.edu.cn/jwglxt/')) {
+        throw new Error('登录后未进入教务系统');
+    }
+
+    return fetchGradesAndExtrasNative(username);
 }
 
 /**

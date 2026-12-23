@@ -5,6 +5,7 @@ import '@fontsource/barlow/900.css';
 import '@fontsource/barlow/700-italic.css';
 import '@fontsource/barlow/800-italic.css';
 import '@fontsource/barlow/900-italic.css';
+import CapacitorBackHandler from '@/components/CapacitorBackHandler';
 
 export const metadata = {
     title: 'USST · ACADEMIC B40',
@@ -14,7 +15,10 @@ export const metadata = {
 export default function RootLayout({children}) {
     return (
         <html lang="zh-CN">
-        <body>{children}</body>
+        <body>
+            <CapacitorBackHandler />
+            {children}
+        </body>
         </html>
     )
 }
