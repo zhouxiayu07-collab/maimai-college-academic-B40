@@ -21,9 +21,9 @@
 
 1. **原始权重**：
 
-   $$
+   ```math
    \text{rawWeight} = \max(\text{credit},\ 0.25)^{0.6} \times \text{diffMul} \times \text{examMul}
-   $$
+   ```
    - `credit^0.6`：非线性学分曲线，避免高学分大课一家独大，让 2~3 学分核心专业课同样能达到 13.0~14.0 定数；
    - `examMul`：考试课 `1.05`，考查及其他 `1.00`；
    - `diffMul`：按课程名称正则匹配（支持在界面中手动微调），未命中时按教务课程类别兜底：
@@ -38,13 +38,13 @@
 
 2. **分段映射到 `0.0 ~ 15.0`**（保留 1 位小数）：
 
-   $$
+   ```math
    \text{baseD} = 9.0 + \text{rawWeight} \times 1.45
-   $$
+   ```
 
-   $$
+   ```math
    \text{rawD} = \begin{cases} \text{baseD}, & \text{baseD} \ge 11 \\ 11 - 3 \times (11 - \text{baseD}), & \text{baseD} < 11 \end{cases}, \qquad D = \mathrm{round}_1\!\left(\min(15.0,\ \max(0,\ \text{rawD}))\right)
-   $$
+   ```
 
    高定数段（`≥ 11`）保持平滑曲线；低定数段向下拉伸 3 倍，使低学分 / 低难度课程自然落到 `10.0` 以下。
 
@@ -68,13 +68,13 @@
 
 2. **单科与总 Rating 公式**：
 
-   $$
+   ```math
    \text{Rating}_{\text{single}} = \left\lfloor D \times \frac{\min(100,\ \max(0,\ S))}{100} \times K(S) \right\rfloor
-   $$
+   ```
 
-   $$
+   ```math
    \text{Total Rating} = \sum_{i \in \text{B30}} \text{Rating}_i + \sum_{j \in \text{B10}} \text{Rating}_j
-   $$
+   ```
 
 3. **Rating 框 10 档变色阈值**：
 
@@ -116,9 +116,9 @@
 
 按课程号合并同一课程的补考、重修记录，优先从已通过记录中按 `重修 > 绩点 > 分数` 取最优一条，再按学分加权：
 
-$$
+```math
 \text{GPA} = \frac{\sum (\text{gpa}_i \times \text{credit}_i)}{\sum \text{credit}_i}, \qquad \text{加权均分} = \frac{\sum (\text{score}_i \times \text{credit}_i)}{\sum \text{credit}_i}
-$$
+```
 
 > 仅供参考，最终学业数据以学校教务系统官方为准。
 
