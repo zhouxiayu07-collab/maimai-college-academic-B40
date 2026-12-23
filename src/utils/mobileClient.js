@@ -148,7 +148,7 @@ async function followNative(url, maxHops = 15) {
     let cur = url;
     let res = null;
     for (let i = 0; i < maxHops; i++) {
-        cur = cur.replace('http://jwgl.usst.edu.cn', 'https://jwgl.usst.edu.cn');
+        cur = cur.replace(/^http:\/\/([a-z0-9.-]*\.usst\.edu\.cn)/i, 'https://$1');
         res = await CapacitorHttp.get({
             url: cur,
             headers: { 'User-Agent': UA },
@@ -186,6 +186,7 @@ async function fetchTronClassNative(expectedStudentId) {
         let cur = authStart;
         let code = '';
         for (let i = 0; i < 16; i++) {
+            cur = cur.replace(/^http:\/\/([a-z0-9.-]*\.usst\.edu\.cn)/i, 'https://$1');
             const res = await CapacitorHttp.get({
                 url: cur,
                 headers: { 'User-Agent': UA },
