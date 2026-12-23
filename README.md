@@ -1,8 +1,21 @@
-﻿# USST · ACADEMIC B40
+﻿# maimai-college-academic-B40
 
-上海理工大学成绩 → **舞萌 DX 风格学业 Rating 成图**。登录教务系统（统一身份认证）抓取全部学期成绩，并可选同步「一网畅学」的出勤与作业情况，生成 B30（往期）+ B10（当期）共 40 门课程的成绩图。
+高校教务成绩 → **舞萌 DX 风格学业 B40（B30 往期 + B10 当期）成图生成器**（支持 Web 端与 Capacitor 安卓客户端）。
+
+### 支持高校与版本导航
+
+| 高校 | 分支 | 特色功能 | 安卓 APK 下载 |
+| :--- | :--- | :--- | :--- |
+| **上海理工大学（USST）** | [`main`](https://github.com/zhouxiayu07-collab/maimai-college-academic-B40/tree/main)（当前分支） | 统一身份认证抓成绩 + 一网畅学（TronClass）出勤 / 作业徽章同步 + 段位与牌子系统 | [USST-ACADEMIC-B40.apk (`v1.0.0`)](https://github.com/zhouxiayu07-collab/maimai-college-academic-B40/releases/tag/v1.0.0) |
+| **同济大学（TJU）** | [`tju`](https://github.com/zhouxiayu07-collab/maimai-college-academic-B40/tree/tju) | 纯 HTTP 统一身份认证（无需 Selenium）+ 同济新课程代码全校通用自动定数 + 五分制适配 | [TJU-ACADEMIC-B40.apk (`tju-v1.0.0`)](https://github.com/zhouxiayu07-collab/maimai-college-academic-B40/releases/tag/tju-v1.0.0) |
 
 > 非官方、非商业项目，与 SEGA / 舞萌 DX 无关，素材版权归原权利人所有。仅用于查询**本人**成绩，请勿高频请求，请勿把账号密码提交到仓库。账号密码仅用于登录，不落盘、不上传第三方。
+
+---
+
+## USST · ACADEMIC B40（上海理工大学版）
+
+登录上理工教务系统（统一身份认证）抓取全部学期成绩，并可选同步「一网畅学」的出勤与作业情况，生成 B30（往期）+ B10（当期）共 40 门课程的成绩图。
 
 ## 算法与计算方式
 
@@ -154,7 +167,7 @@ GET /api/grades?secret_key=<SECRET_KEY>
 
 项目内置 Capacitor 6 安卓工程与 GitHub Actions 自动构建（`.github/workflows/android-apk.yml`）：
 
-- **直接下载安装包**：前往 [GitHub Releases](https://github.com/zhouxiayu07-collab/maimai-usst/releases/latest) 下载 `USST-ACADEMIC-B40.apk`（无需登录 GitHub）；
+- **直接下载安装包**：前往 [GitHub Releases](https://github.com/zhouxiayu07-collab/maimai-college-academic-B40/releases) 下载 `USST-ACADEMIC-B40.apk`（上理工版）或 `TJU-ACADEMIC-B40.apk`（同济版），无需登录 GitHub；
 - **最新构建产物**：每次推送到 `main` 也会在仓库 **Actions** 页面生成 `USST-ACADEMIC-B40-debug-apk`。
 
 本地打包命令：
@@ -169,6 +182,7 @@ npx cap sync android
 本项目在开发过程中参考了以下开源项目，特此致谢：
 
 - **[BigSilverFish/usst-jwgl-client](https://github.com/BigSilverFish/usst-jwgl-client)**：参考了上海理工大学教务系统成绩接口、GPA 计算逻辑，以及「一网畅学（TronClass）」OAuth 静默授权、签到 / 作业 / 测验数据抓取方案。
+- **[FuckYouVeryMuch-oop/tongji-grade-monitor](https://github.com/FuckYouVeryMuch-oop/tongji-grade-monitor)**：同济大学（`tju` 分支）`1.tongji.edu.cn` 成绩接口参考。
 - **[Lista233/EasyMai](https://github.com/Lista233/EasyMai)**：参考了舞萌 DX B50 成图排版、制图方式与前端深色主题交互 UI 设计。
 - **[vvbbnn00/USST-Lecture-Table-Calendar](https://github.com/vvbbnn00/USST-Lecture-Table-Calendar)**：教务系统统一身份认证（IDS）登录流程与项目基础框架来源。
 
