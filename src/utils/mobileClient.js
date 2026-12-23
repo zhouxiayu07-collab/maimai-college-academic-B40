@@ -152,7 +152,7 @@ async function followNative(url, maxHops = 15) {
         res = await CapacitorHttp.get({
             url: cur,
             headers: { 'User-Agent': UA },
-            shouldFollowRedirects: false,
+            disableRedirects: true,
         });
         const loc = getHeader(res.headers, 'location');
         if (res.status >= 300 && res.status < 400 && loc) {
@@ -190,7 +190,7 @@ async function fetchTronClassNative(expectedStudentId) {
             const res = await CapacitorHttp.get({
                 url: cur,
                 headers: { 'User-Agent': UA },
-                shouldFollowRedirects: false,
+                disableRedirects: true,
             });
             const loc = getHeader(res.headers, 'location');
             if (loc) {
@@ -376,7 +376,7 @@ export async function nativeIdsLoginAndFetch(username, password) {
         url: loginUrl,
         headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' },
         data: new URLSearchParams(form).toString(),
-        shouldFollowRedirects: false,
+        disableRedirects: true,
     });
     if (postRes.status !== 302) {
         const text = typeof postRes.data === 'string' ? postRes.data : '';
