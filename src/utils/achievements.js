@@ -13,7 +13,7 @@ const isLinAlg = (c) => /线性代数|概率论/.test(c.courseName || '');
 const isPhysics = (c) => /大学物理/.test(c.courseName || '');
 const isCode = (c) => /程序|Python|Java|C语言|C#|C\+\+|Matlab|MATLAB|汇编|面向对象|数据结构|算法/.test(c.courseName || '');
 const isEng = (c) => /英语/.test(c.courseName || '');
-const isMech = (c) => /工程制图|机械测绘|AutoCAD|CAD/.test(c.courseName || '');
+const isMech = (c) => /工程制图|画法几何|工程图学|机械测绘|AutoCAD|CAD/i.test(c.courseName || '');
 const isMechanics = (c) => /理论力学|材料力学|流体力学|工程力学/.test(c.courseName || '');
 const isThermo = (c) => /工程热力学|传热学|热工/.test(c.courseName || '');
 const isDsOs = (c) => /数据结构|算法|操作系统|编译原理/.test(c.courseName || '');
@@ -27,9 +27,16 @@ const isEcon = (c) => /微观经济|宏观经济|经济学|计量经济/.test(c.
 const isAccounting = (c) => /会计|财务管理|金融|管理学/.test(c.courseName || '');
 const isPe = (c) => /体育|乒乓|羽毛|篮球|足球|排球|游泳|网球|太极|瑜伽|田径|健美|武术|跆拳道|击剑|健美操|散打|攀岩/.test(c.courseName || '');
 
-/** 实验课、实习、实训、军训、课程设计等不计入任何牌子判定 */
-const isExcludedFromPlate = (c) => /实验|实习|实训|军训|军事技能|课程设计|毕业设计|综合设计|金工|社会实践|劳动教育/.test(c.courseName || '')
-    || /实验|实践/.test(c.courseCategory || '');
+/** 实验课、实习、实训、军训、课程设计等不计入任何牌子判定（但保留机械测绘/CAD、体育等被教务归为「实践类课程」的正规系列课） */
+const isExcludedFromPlate = (c) => {
+    const name = c.courseName || '';
+    if (/实验|实习|实训|军训|军事技能|课程设计|毕业设计|综合设计|金工|社会实践|劳动教育/.test(name)) return true;
+    if (/实验|实践/.test(c.courseCategory || '')) {
+        if (isMech(c) || isPe(c) || isCode(c)) return false;
+        return true;
+    }
+    return false;
+};
 
 /**
  * 预置专业大类（全校通用公共必修 + 各专业大类固定牌子集合，不动态生成）
