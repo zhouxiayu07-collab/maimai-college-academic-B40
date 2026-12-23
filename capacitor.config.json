@@ -1,0 +1,16 @@
+{
+  "appId": "cn.edu.usst.academicb40",
+  "appName": "USST B40",
+  "webDir": "out",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorCookies": {
+      "enabled": true
+    },
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

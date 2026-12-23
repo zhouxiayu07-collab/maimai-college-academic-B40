@@ -1,0 +1,20 @@
+﻿import './globals.css';
+import '@fontsource/barlow/700.css';
+import '@fontsource/barlow/800.css';
+import '@fontsource/barlow/900.css';
+import '@fontsource/barlow/700-italic.css';
+import '@fontsource/barlow/800-italic.css';
+import '@fontsource/barlow/900-italic.css';
+
+export const metadata = {
+    title: 'USST · ACADEMIC B40',
+    description: 'USST · ACADEMIC B40 — 上海理工大学成绩查询与舞萌风格 B40 生成器',
+}
+
+export default function RootLayout({children}) {
+    return (
+        <html lang="zh-CN">
+        <body>{children}</body>
+        </html>
+    )
+}
