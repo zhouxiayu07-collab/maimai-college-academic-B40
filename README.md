@@ -39,7 +39,22 @@ GET /api/grades?secret_key=<SECRET_KEY>
 - 累计 GPA：同一课程有补考、重修时按课程号合并，取已通过记录中（重修 > 绩点 > 分数）最优的一条；仅供参考，以学校官方为准。
 - 未设置 `REDIS_URL` 时不使用缓存与限流存储。
 
-## 来源
+## 安卓客户端（Capacitor）
 
-登录与项目骨架源自 [vvbbnn00/USST-Lecture-Table-Calendar](https://github.com/vvbbnn00/USST-Lecture-Table-Calendar)；成绩接口与 GPA 算法参考 [BigSilverFish/usst-jwgl-client](https://github.com/BigSilverFish/usst-jwgl-client)。
+项目内置 Capacitor 6 安卓工程与 GitHub Actions 自动构建（`.github/workflows/android-apk.yml`），推送到 `main` 后可在仓库 Actions 页面下载 `USST-ACADEMIC-B40-debug-apk`。
+
+本地打包命令：
+
+```powershell
+npm run build:mobile
+npx cap sync android
+```
+
+## 致谢与参考
+
+本项目在开发过程中参考了以下开源项目，特此致谢：
+
+- **[BigSilverFish/usst-jwgl-client](https://github.com/BigSilverFish/usst-jwgl-client)**：参考了上海理工大学教务系统成绩接口、GPA 计算逻辑，以及「一网畅学（TronClass）」OAuth 静默授权、签到 / 作业 / 测验数据抓取方案。
+- **[Lista233/EasyMai](https://github.com/Lista233/EasyMai)**：参考了舞萌 DX B50 成图排版、制图方式与前端深色主题交互 UI 设计。
+- **[vvbbnn00/USST-Lecture-Table-Calendar](https://github.com/vvbbnn00/USST-Lecture-Table-Calendar)**：教务系统统一身份认证（IDS）登录流程与项目基础框架来源。
 
