@@ -15,32 +15,10 @@
                       "dan-1":  "/assets/plates/UI_Plate_250051.png"
                   },
     "frames":  [
-                   "/assets/frames/Frame_3F3F.webp",
-                   "/assets/frames/UI_Frame_200202.png",
-                   "/assets/frames/UI_Frame_250712.png",
-                   "/assets/frames/UI_Frame_255201.png",
-                   "/assets/frames/UI_Frame_306104.png",
-                   "/assets/frames/UI_Frame_309507.png",
-                   "/assets/frames/UI_Frame_355701.png",
-                   "/assets/frames/UI_Frame_405101.png",
-                   "/assets/frames/UI_Frame_405103.png",
-                   "/assets/frames/UI_Frame_405401.png",
-                   "/assets/frames/UI_Frame_405902.png",
-                   "/assets/frames/UI_Frame_406305.png",
-                   "/assets/frames/UI_Frame_455104.png",
-                   "/assets/frames/UI_Frame_455203.png",
-                   "/assets/frames/UI_Frame_500402.png",
-                   "/assets/frames/UI_Frame_500501.png",
-                   "/assets/frames/UI_Frame_505601.png",
-                   "/assets/frames/UI_Frame_505701.png",
-                   "/assets/frames/UI_Frame_550304.png",
-                   "/assets/frames/UI_Frame_550401.png"
+
                ],
     "partners":  [
-                     "/assets/partners/UI_PartnerResult_000001.png",
-                     "/assets/partners/UI_PartnerResult_000025.png",
-                     "/assets/partners/UI_PartnerResult_000026.png",
-                     "/assets/partners/UI_PartnerResult_000031.png"
+
                  ],
     "icons":  [
                   "/assets/icons/UI_Icon_000001.png",
