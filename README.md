@@ -41,12 +41,24 @@
 \text{Rating}_{\text{single}} = \left\lfloor D \times \frac{\min(100,\ \max(0,\ S))}{100} \times K(S) \right\rfloor
 ```
 
-## 快速启动
+## 快速启动与安卓安装包
+
+- **直接下载安卓安装包**：前往 [GitHub Releases (`tju-v1.0.0`)](https://github.com/zhouxiayu07-collab/maimai-college-academic-B40/releases/tag/tju-v1.0.0) 下载 `TJU-ACADEMIC-B40.apk`（无需登录 GitHub）。
+- **其他高校版本**：上海理工大学版请切换至 [`main` 分支](https://github.com/zhouxiayu07-collab/maimai-college-academic-B40/tree/main)。
+
+本地运行 Web 端：
 
 ```powershell
 npm install
 npm run dev
 # 访问 http://localhost:3200
+```
+
+本地打包安卓（Capacitor 6）：
+
+```powershell
+npm run build:mobile
+npx cap sync android
 ```
 
 ## 致谢与参考
