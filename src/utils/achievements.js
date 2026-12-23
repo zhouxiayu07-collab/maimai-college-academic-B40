@@ -297,8 +297,8 @@ function makeSeriesPlates(prefix, name, list, group, requiredCount = 2) {
     const completed = list.length;
     const target = Math.max(completed, requiredCount);
     const pending = Math.max(0, requiredCount - completed);
-    const sssCnt = countBy(list, c => c.scoreVal >= 90);
-    const fullCnt = countBy(list, c => c.scoreVal >= 95 || (Number(c.gpa) || 0) >= 5.0);
+    const goodCnt = countBy(list, c => (Number(c.gpa) || 0) >= 4.0 || c.scoreVal >= 80);
+    const fullCnt = countBy(list, c => (Number(c.gpa) || 0) >= 5.0 || c.scoreVal >= 90);
     const enough = completed >= requiredCount;
 
     const suffix = pending > 0 ? `（待修 ${pending} 门）` : '';
@@ -312,9 +312,9 @@ function makeSeriesPlates(prefix, name, list, group, requiredCount = 2) {
             completed,
             required: requiredCount,
             pending,
-            desc: `${name}需修满 ${requiredCount} 门且全部 SSS (≥90 / 优)${suffix}`,
-            unlocked: enough && sssCnt === completed,
-            progress: `${sssCnt}/${target}`,
+            desc: `${name}需修满 ${requiredCount} 门且全部 良及以上 (≥4.0 / SS+)${suffix}`,
+            unlocked: enough && goodCnt === completed,
+            progress: `${goodCnt}/${target}`,
             style: PLATE_KIND_STYLES['将'],
         },
         {
@@ -325,7 +325,7 @@ function makeSeriesPlates(prefix, name, list, group, requiredCount = 2) {
             completed,
             required: requiredCount,
             pending,
-            desc: `${name}需修满 ${requiredCount} 门且全部 SSS+ (满绩 5.0)${suffix}`,
+            desc: `${name}需修满 ${requiredCount} 门且全部 优 (5.0 / SSS+)${suffix}`,
             unlocked: enough && fullCnt === completed,
             progress: `${fullCnt}/${target}`,
             style: PLATE_KIND_STYLES['神'],

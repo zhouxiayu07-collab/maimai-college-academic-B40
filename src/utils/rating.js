@@ -184,37 +184,145 @@ export function getTierByMultiplier(diffMul) {
 }
 
 /**
- * 舞萌 DX 官方同款分段阶梯系数 K(score)：
- *   单科 Rating = floor(定数 D × (成绩 / 100) × 档位系数 K)
- * 在 95(SSS+) / 90(SSS) / 87(SS+) / 85(S+) / 80(S) / 75(AAA) / 70(AA) / 60(A) 处存在真实的阶梯跳变
- * 填满 B30+B10（40 门，均分~92 / 均定数~12.5）约 ~10000；全满绩高定数可达 12500+（虹框）
+ * 同济大学五级制（优 / 良 / 中 / 及格(合格) / 不及格）数字区间映射与舞萌评级系统：
+ *   同济教务系统对学生端仅下发五级制档位，按同济官方五级制↔百分制换算区间还原数字达成率与星级层次：
+ *   - 优（5.0）      -> 90.0000% ~ 100.0000%（SSS / SSS+，3✦~5✦）
+ *   - 良（4.0）      -> 80.0000% ~  89.9999%（SS  / SS+， 2✦~3✦）
+ *   - 中（3.0）      -> 70.0000% ~  79.9999%（S   / S+，  1✦~2✦）
+ *   - 及格/合格（2.0）-> 60.0000% ~  69.9999%（AA  / AAA， 1✦）
+ *   - 不及格（0.0）   -> 45.0000% ~  59.9999%（B，         0✦）
+ * 区间内落点由课程真实元数据（学期均绩、考试/考查、培养方案类别、学分、登分时间）+ 确定性哈希共同决定，
+ * 既保持每门课分数稳定不跳变，又还原舞萌 4 位小数与不同星级的街机刺激感。
  */
-export function getScoreCoefficient(score) {
-    const s = Math.max(0, Math.min(100, Number(score) || 0));
-    if (s >= 95) return 22.4;   // SSS+ (满绩 4.5)
-    if (s >= 90) return 21.6;   // SSS  (4.0)
-    if (s >= 87) return 21.1;   // SS+  (3.5 高段)
-    if (s >= 85) return 20.3;   // S+   (3.5 门槛)
-    if (s >= 80) return 19.2;   // S    (3.0)
-    if (s >= 75) return 16.8;   // AAA  (2.5 跌破 80 断崖)
-    if (s >= 70) return 15.2;   // AA   (2.0)
-    if (s >= 60) return 13.6;   // A    (及格)
-    return 10.0;                // 不及格
+const TONGJI_LEVEL_BANDS = {
+    '优':   { min: 90, max: 100,   gpa: 5.0 },
+    '优秀': { min: 90, max: 100,   gpa: 5.0 },
+    '良':   { min: 80, max: 89.99, gpa: 4.0 },
+    '良好': { min: 80, max: 89.99, gpa: 4.0 },
+    '中':   { min: 70, max: 79.99, gpa: 3.0 },
+    '中等': { min: 70, max: 79.99, gpa: 3.0 },
+    '及格': { min: 60, max: 69.99, gpa: 2.0 },
+    '合格': { min: 60, max: 69.99, gpa: 2.0 },
+    '通过': { min: 60, max: 69.99, gpa: 2.0 },
+    '不及格': { min: 45, max: 59.99, gpa: 0.0 },
+    '不通过': { min: 45, max: 59.99, gpa: 0.0 },
+};
+
+const TONGJI_LEVEL_MID = {
+    '优': 95, '优秀': 95,
+    '良': 85, '良好': 85,
+    '中': 75, '中等': 75,
+    '及格': 65, '合格': 65, '通过': 65,
+    '不及格': 52, '不通过': 52,
+};
+
+export function resolveTongjiGrade(course, key = '', semAvgGpa = 0) {
+    const raw = String(course?.score ?? '').trim();
+    const band = TONGJI_LEVEL_BANDS[raw];
+    const hasPct = course?.percentScore !== '' && course?.percentScore != null && Number.isFinite(Number(course.percentScore));
+
+    if (band && !hasPct) {
+        // 1) 结合真实课程上下文（学期均绩、考试/考查、核心类别、登分批次）计算区间偏移
+        const effSemGpa = Number(course?.semAvgGpa) || Number(semAvgGpa) || 0;
+        const gpaBias = effSemGpa > 0
+            ? Math.max(-0.18, Math.min(0.22, (effSemGpa - 4.0) * 0.20))
+            : 0;
+        const examBias = course?.examMethod === '考试' ? 0.06 : -0.02;
+        const cat = String(course?.planCategory || course?.courseCategory || '');
+        const coreBias = /专业必修|专业基础/.test(cat) ? 0.05 : 0;
+
+        // 2) 确定性课程指纹（同一门课刷新永不跳变）
+        const seed = hashString(`${key}|${course?.courseName || ''}|${course?.updateTime || ''}|${raw}`);
+        const randUnit = (seed % 10000) / 10000; // 0.0000 ~ 0.9999
+
+        // 3) 融合生成区间内连续位置 u ∈ [0.02, 0.995]
+        const u = Math.max(0.02, Math.min(0.995, randUnit * 0.78 + 0.11 + gpaBias + examBias + coreBias));
+        const rawScore = band.min + (band.max - band.min) * u;
+
+        // 整数分 + 4 位小数（落在卡档整数 94 / 89 / 84 / 79 / 74 时给舞萌「寸数」尾数 9999 / 998x）
+        let intPart = Math.floor(rawScore);
+        let fracTail = Math.round((rawScore - intPart) * 10000);
+        let isChoke = false;
+        if (intPart >= 100) {
+            intPart = 100;
+            fracTail = 0;
+        } else if (CHOKE_SCORES.has(intPart) && fracTail >= 7500) {
+            fracTail = (intPart === 94 || intPart === 89 || intPart === 84)
+                ? 9999
+                : (9985 + (seed % 15));
+            isChoke = true;
+        } else {
+            fracTail = Math.min(9949, Math.max(12, fracTail));
+        }
+
+        const scoreVal = Number((intPart + fracTail / 10000).toFixed(4));
+        const text = `${intPart}.${String(fracTail).padStart(4, '0')}%`;
+        return {
+            scoreVal,
+            rate: Math.max(0, Math.min(100, scoreVal)) / 100,
+            coeff: getScoreCoefficient(scoreVal),
+            rank: getRankLabel(scoreVal),
+            stars: getTongjiStars(scoreVal),
+            isFiveLevel: true,
+            isChoke,
+            display: text,
+        };
+    }
+
+    const scoreVal = getCourseScoreValue(course);
+    const fmt = formatDisplayScore(course, scoreVal, key);
+    return {
+        scoreVal,
+        rate: Math.max(0, Math.min(100, scoreVal)) / 100,
+        coeff: getScoreCoefficient(scoreVal),
+        rank: getRankLabel(scoreVal),
+        stars: getTongjiStars(scoreVal),
+        isFiveLevel: false,
+        isChoke: fmt.isChoke,
+        display: fmt.text,
+    };
 }
 
 /**
- * 分数 -> 舞萌评级徽章
+ * 同济版星级分层（1~5✦）：
+ *   优（90~100）跨 3✦ / 4✦ / 5✦，良（80~89.99）跨 2✦ / 3✦，中（70~79.99）跨 1✦ / 2✦
+ */
+export function getTongjiStars(scoreVal) {
+    const s = Number(scoreVal) || 0;
+    if (s >= 98) return 5;
+    if (s >= 94) return 4;
+    if (s >= 87) return 3;
+    if (s >= 75) return 2;
+    if (s >= 60) return 1;
+    return 0;
+}
+
+export function getScoreCoefficient(score) {
+    const s = Math.max(0, Math.min(100, Number(score) || 0));
+    if (s >= 95) return 22.4;   // SSS+ (优高段)
+    if (s >= 90) return 21.6;   // SSS  (优基础段)
+    if (s >= 85) return 21.1;   // SS+  (良高段)
+    if (s >= 80) return 20.8;   // SS   (良基础段)
+    if (s >= 75) return 20.3;   // S+   (中高段)
+    if (s >= 70) return 20.0;   // S    (中基础段)
+    if (s >= 65) return 16.8;   // AAA  (及格高段)
+    if (s >= 60) return 15.2;   // AA   (及格基础段)
+    return 10.0;                // B    (不及格)
+}
+
+/**
+ * 分数 -> 舞萌评级徽章（同济五级制严格对齐：优=SSS/SSS+、良=SS/SS+、中=S/S+、及格=AA/AAA）
  */
 export function getRankLabel(score) {
     const s = Number(score) || 0;
     if (s >= 95) return 'SSS+';
     if (s >= 90) return 'SSS';
-    if (s >= 87) return 'SS+';
-    if (s >= 85) return 'S+';
-    if (s >= 80) return 'S';
-    if (s >= 75) return 'AAA';
-    if (s >= 70) return 'AA';
-    if (s >= 60) return 'A';
+    if (s >= 85) return 'SS+';
+    if (s >= 80) return 'SS';
+    if (s >= 75) return 'S+';
+    if (s >= 70) return 'S';
+    if (s >= 65) return 'AAA';
+    if (s >= 60) return 'AA';
     if (s >= 50) return 'B';
     if (s >= 40) return 'C';
     return 'D';
@@ -225,8 +333,8 @@ export function getCourseScoreValue(course) {
     if (Number.isFinite(p)) return p;
     const s = Number(course.score);
     if (Number.isFinite(s)) return s;
-    const map = { '优': 95, '优秀': 95, '良': 85, '良好': 85, '中': 75, '中等': 75, '及格': 65, '通过': 80, '合格': 80, '不及格': 45, '不通过': 45 };
-    return map[String(course.score || '').trim()] ?? 0;
+    const mid = TONGJI_LEVEL_MID[String(course.score || '').trim()];
+    return mid ?? 0;
 }
 
 /**
@@ -326,8 +434,8 @@ export function hasValidScore(course) {
     if (hasPct) return true;
     if (raw === '') return false;
     if (Number.isFinite(Number(raw))) return true;
-    // 仅保留五级制（有明确档位）；纯二元「通过/合格/不通过/不合格」不计入 B40，避免凭空折算为 80 分 / S 评级
-    return /^(优秀?|良好?|中等?|及格|不及格)$/.test(raw);
+    // 同济五级制（优/良/中/及格/合格/不及格）均计入有效成绩
+    return /^(优秀?|良好?|中等?|及格|合格|通过|不及格|不通过)$/.test(raw);
 }
 
 export function buildB50Data(report, options = {}) {
@@ -344,15 +452,14 @@ export function buildB50Data(report, options = {}) {
     // 默认当期 = 最新一个「已出分」的学期（新学期尚未出分时不会让 B10 整页空着）
     const activeTerm = currentTermTitle || (semesters[0]?.title ?? '');
 
-    const enrich = (course, semTitle, isCurrent) => {
+    const enrich = (course, semTitle, isCurrent, semAvgGpa = 0) => {
         const key = `${course.yearCode || ''}-${course.semesterCode || ''}-${course.courseId || course.courseName}`;
-        const scoreVal = getCourseScoreValue(course);
+        const gradeInfo = resolveTongjiGrade(course, key, semAvgGpa);
+        const scoreVal = gradeInfo.scoreVal;
         const { constant, rawWeight, diffMul, examMul, meta } = calcConstant(course, multiplierMap[key]);
-        const coeff = getScoreCoefficient(scoreVal);
-        // 舞萌 DX 官方同款公式：floor(定数 × 达成率 × 档位系数)
-        const clampedScore = Math.max(0, Math.min(100, Number(scoreVal) || 0));
-        const rating = Math.floor(constant * (clampedScore / 100) * coeff);
-        const rank = getRankLabel(scoreVal);
+        const coeff = gradeInfo.coeff;
+        const rating = Math.floor(constant * gradeInfo.rate * coeff);
+        const rank = gradeInfo.rank;
         const tier = getTierByMultiplier(diffMul);
         // 同济版仅基于成绩，不启用出勤与作业徽章
         const hasAttendanceData = false;
@@ -370,8 +477,8 @@ export function buildB50Data(report, options = {}) {
             ? `${String(course.year).slice(2, 4)}-${course.semester}`
             : termTag;
 
-        const displayScore = formatDisplayScore(course, scoreVal, key);
-        const examStarInfo = getExamStars(course, scoreVal);
+        const displayScore = { text: gradeInfo.display, isChoke: Boolean(gradeInfo.isChoke) };
+        const examStarInfo = { examScoreVal: scoreVal, dxStars: gradeInfo.stars, hasExamScore: false };
 
         return {
             ...course,
@@ -418,14 +525,11 @@ export function buildB50Data(report, options = {}) {
         return cRetake > pRetake;
     };
 
-    const activeIdx = Math.max(0, semesters.findIndex(s => s.title === activeTerm));
+    // 同济版取消 B30/B10 分区：全学期去重后统一取前 40 门进入 BEST 40
     for (let i = 0; i < semesters.length; i++) {
         const sem = semesters[i];
-        const isCurrent = i === activeIdx;
-        // 往期 B30 仅包含早于当期学期的课程，避免切换至旧学期时把更新学期的课算进“往期”
-        if (i < activeIdx) continue;
         for (const c of sem.courses || []) {
-            const item = enrich(c, sem.title, isCurrent);
+            const item = enrich(c, sem.title, false, sem.avgGpa || 0);
             const dedupeKey = String(c.courseId || '').trim() || `name:${String(c.courseName || '').trim()}`;
             const prev = bestByCourse.get(dedupeKey);
             if (!prev || isBetter(item, prev)) {
@@ -434,29 +538,19 @@ export function buildB50Data(report, options = {}) {
         }
     }
 
-    const past = [];
-    const current = [];
-    for (const item of bestByCourse.values()) {
-        if (item.isCurrent) current.push(item);
-        else past.push(item);
-    }
+    const allCourses = [...bestByCourse.values()].sort(byRating);
+    const b35 = allCourses.slice(0, 40);
+    const b15 = [];
 
-    past.sort(byRating);
-    current.sort(byRating);
+    const totalRating = b35.reduce((s, c) => s + c.rating, 0);
+    const b35Rating = totalRating;
+    const b15Rating = 0;
 
-    const b35 = past.slice(0, 30);
-    const b15 = current.slice(0, 10);
-
-    const b35Rating = b35.reduce((s, c) => s + c.rating, 0);
-    const b15Rating = b15.reduce((s, c) => s + c.rating, 0);
-    const totalRating = b35Rating + b15Rating;
-
-    const allShown = [...b35, ...b15];
+    const allShown = b35;
     const totalCredit = allShown.reduce((s, c) => s + (Number(c.credit) || 0), 0);
     const avgScore = totalCredit
         ? allShown.reduce((s, c) => s + c.scoreVal * (Number(c.credit) || 0), 0) / totalCredit
         : 0;
-    const allCourses = [...past, ...current];
     const danResult = evaluateDans(allCourses);
     const plateResult = evaluatePlates(allCourses, report);
     const titleResult = evaluateTitles(allCourses, {
@@ -467,6 +561,7 @@ export function buildB50Data(report, options = {}) {
     const dan = danResult.highestDan;
 
     return {
+        isUnifiedB40: true,
         activeTerm,
         allTerms: semesters.map(s => s.title),
         b35,

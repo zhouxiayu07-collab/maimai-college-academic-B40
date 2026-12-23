@@ -80,7 +80,7 @@ export default function LoginPage() {
 
     return (
         <div className={`min-h-screen relative overflow-hidden flex flex-col transition-colors ${
-            dark ? 'bg-[#14141a] text-slate-100' : 'bg-gradient-to-br from-[#fdf2f8] via-[#f5f7ff] to-[#f0f9ff] text-slate-800'
+            dark ? 'tju-blueprint-dark text-slate-100' : 'tju-blueprint-light text-slate-800'
         }`}>
             {/* 左上返回按钮（仅已有登录数据时显示，避免未登录时循环回跳） */}
             <header className="h-14 flex items-center px-3 z-10">
@@ -103,23 +103,25 @@ export default function LoginPage() {
             <main className="flex-1 flex items-center justify-center px-5 pb-20 z-10">
                 <form
                     onSubmit={handleSubmit}
-                    className={`w-full max-w-[390px] rounded-[22px] border px-6 py-8 shadow-2xl ${
+                    className={`relative overflow-hidden w-full max-w-[396px] rounded-[20px] border px-6 py-8 shadow-2xl ${
                         dark
-                            ? 'bg-[#20212b]/95 border-[#2f3142] shadow-black/50'
-                            : 'bg-white border-slate-200 shadow-slate-300/50'
+                            ? 'bg-[#0c1a33]/95 border-sky-500/30 shadow-black/60'
+                            : 'bg-white/95 border-sky-200 shadow-sky-900/10'
                     }`}
                 >
-                    {/* 顶部发光图标与标题 */}
+                    <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-[#0052a5] via-[#06b6d4] to-[#facc15]" />
+                    {/* 顶部包豪斯同济徽章与标题 */}
                     <div className="flex flex-col items-center">
-                        <div className="w-[74px] h-[74px] rounded-2xl bg-gradient-to-br from-pink-400 via-purple-400 to-sky-400 p-[3px] shadow-lg shadow-purple-500/25">
-                            <div className="w-full h-full rounded-[13px] bg-gradient-to-br from-indigo-950 via-purple-900 to-pink-900 flex flex-col items-center justify-center text-white">
-                                <span className="text-xl font-black tracking-tight leading-none">DX</span>
-                                <span className="text-[10px] font-bold tracking-widest opacity-85 mt-0.5">TJU</span>
+                        <div className="w-[78px] h-[78px] rounded-2xl bg-gradient-to-br from-[#0052a5] via-[#0284c7] to-[#22d3ee] p-[3px] shadow-lg shadow-sky-500/30">
+                            <div className="w-full h-full rounded-[13px] bg-gradient-to-br from-[#071c3e] via-[#003b73] to-[#0052a5] flex flex-col items-center justify-center text-white relative overflow-hidden">
+                                <span className="absolute top-0 right-0 w-3.5 h-3.5 bg-amber-400" />
+                                <span className="text-[22px] font-black italic tracking-tight leading-none">TJU</span>
+                                <span className="text-[9px] font-mono font-bold tracking-widest text-sky-200 mt-1">EST.1907</span>
                             </div>
                         </div>
                         <h1 className="mt-4 text-[22px] font-black tracking-tight text-center">TJU · ACADEMIC B40</h1>
-                        <p className={`mt-1 text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-                            同济大学成绩 B40 成图(•̀ω•́)✧
+                        <p className={`mt-1 text-xs font-mono ${dark ? 'text-sky-300/80' : 'text-sky-700/80'}`}>
+                            BAUHAUS BLUEPRINT // 同济教务成绩 B40
                         </p>
                     </div>
 
@@ -207,8 +209,8 @@ export default function LoginPage() {
                     <button
                         type="submit"
                         disabled={loading}
-                        className={`mt-6 w-full rounded-xl py-3.5 text-[16px] font-bold text-white bg-gradient-to-r from-[#4046a8] to-[#565dd4] shadow-lg hover:brightness-110 transition disabled:opacity-50 ${
-                            dark ? 'shadow-indigo-950/60' : 'shadow-indigo-300/60'
+                        className={`mt-6 w-full rounded-xl py-3.5 text-[16px] font-bold text-white bg-gradient-to-r from-[#0052a5] via-[#0284c7] to-[#06b6d4] shadow-lg hover:brightness-110 transition disabled:opacity-50 ${
+                            dark ? 'shadow-sky-950/70' : 'shadow-sky-300/60'
                         }`}
                     >
                         {loading ? '正在登录并抓取成绩…' : '登录并获取成绩'}
@@ -220,17 +222,19 @@ export default function LoginPage() {
                 </form>
             </main>
 
-            {/* 底部柔和波浪装饰（参照 EasyMai 登录页） */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 opacity-70">
+            {/* 底部同济建筑几何折线天际线（包豪斯风格） */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 opacity-75">
                 <svg viewBox="0 0 1440 120" className="w-full h-24 md:h-28" preserveAspectRatio="none">
-                    <path
-                        d="M0,64 C240,120 480,10 720,56 C960,102 1200,20 1440,64 L1440,120 L0,120 Z"
-                        fill={dark ? '#23243a' : '#e0e7ff'}
+                    <polygon
+                        points="0,120 0,88 180,88 180,46 310,46 360,72 520,72 520,30 680,30 740,68 920,68 920,42 1080,42 1140,78 1310,78 1360,54 1440,54 1440,120"
+                        fill={dark ? '#0d2244' : '#bfdbfe'}
                     />
-                    <path
-                        d="M0,84 C320,30 640,118 960,72 C1200,38 1340,80 1440,76 L1440,120 L0,120 Z"
-                        fill={dark ? '#2a2d4c' : '#c7d2fe'}
-                        opacity="0.7"
+                    <polyline
+                        points="0,88 180,88 180,46 310,46 360,72 520,72 520,30 680,30 740,68 920,68 920,42 1080,42 1140,78 1310,78 1360,54 1440,54"
+                        fill="none"
+                        stroke={dark ? '#38bdf8' : '#0052a5'}
+                        strokeWidth="2"
+                        opacity="0.65"
                     />
                 </svg>
             </div>

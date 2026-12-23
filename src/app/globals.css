@@ -2,10 +2,31 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 深色细滚动条（弹窗 / 画廊 / 页面） */
+/* TJU 专属建筑蓝图坐标网格背景 */
+.tju-blueprint-dark {
+    background-color: #071122;
+    background-image:
+        linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        radial-gradient(circle at 18% 12%, rgba(0, 82, 165, 0.34), transparent 46%),
+        radial-gradient(circle at 86% 85%, rgba(6, 182, 212, 0.16), transparent 42%);
+    background-size: 36px 36px, 36px 36px, 100% 100%, 100% 100%;
+}
+
+.tju-blueprint-light {
+    background-color: #edf4ff;
+    background-image:
+        linear-gradient(rgba(0, 82, 165, 0.065) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 82, 165, 0.065) 1px, transparent 1px),
+        radial-gradient(circle at 14% 10%, rgba(56, 189, 248, 0.18), transparent 45%),
+        radial-gradient(circle at 88% 88%, rgba(250, 204, 21, 0.12), transparent 42%);
+    background-size: 36px 36px, 36px 36px, 100% 100%, 100% 100%;
+}
+
+/* 同济蓝细滚动条 */
 * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 150, 190, 0.45) transparent;
+    scrollbar-color: rgba(56, 189, 248, 0.42) transparent;
 }
 *::-webkit-scrollbar {
     width: 8px;
@@ -15,17 +36,16 @@
     background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-    background: rgba(148, 150, 190, 0.4);
+    background: rgba(56, 189, 248, 0.38);
     border-radius: 999px;
     border: 2px solid transparent;
     background-clip: padding-box;
 }
 *::-webkit-scrollbar-thumb:hover {
-    background: rgba(165, 168, 214, 0.65);
+    background: rgba(56, 189, 248, 0.68);
     background-clip: padding-box;
 }
 
-/* 输入框占位符对比度 */
 input::placeholder,
 textarea::placeholder {
     color: rgba(148, 163, 184, 0.9);

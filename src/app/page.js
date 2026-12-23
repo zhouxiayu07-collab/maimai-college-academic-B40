@@ -220,29 +220,33 @@ export default function UserCenterPage() {
         : 'TJUer';
 
     if (!authChecked) {
-        return <div className={`min-h-screen ${dark ? 'bg-[#14141a]' : 'bg-[#fdf2f8]'}`} />;
+        return <div className={`min-h-screen ${dark ? 'tju-blueprint-dark' : 'tju-blueprint-light'}`} />;
     }
 
     return (
         <div className={`min-h-screen flex flex-col transition-colors duration-200 ${
-            dark ? 'bg-[#14141a] text-slate-100' : 'bg-gradient-to-br from-[#fdf2f8] via-[#f5f7ff] to-[#f0f9ff] text-slate-800'
+            dark ? 'tju-blueprint-dark text-slate-100' : 'tju-blueprint-light text-slate-800'
         }`}>
-            {/* 顶部导航栏 */}
+            {/* 顶部导航栏（TJU 包豪斯蓝图风） */}
             <header className={`h-14 flex items-center justify-center relative border-b backdrop-blur-md ${
-                dark ? 'bg-[#1a1a22]/90 border-[#262733]' : 'bg-white/85 border-slate-200/80 shadow-sm shadow-slate-200/40'
+                dark ? 'bg-[#09162b]/90 border-sky-500/20' : 'bg-white/88 border-sky-200/80 shadow-sm'
             }`}>
-                <h1 className="text-[16px] font-bold tracking-wide">TJU · ACADEMIC B40</h1>
+                <h1 className="text-[16px] font-black tracking-wider flex items-center gap-2">
+                    <span className="w-2 h-2 bg-amber-400 inline-block" />
+                    TJU · ACADEMIC B40
+                </h1>
             </header>
 
             {/* 主体内容 */}
             <main className="flex-1 flex flex-col items-center px-4 pt-8 pb-16">
                 <div className="w-full max-w-[420px] space-y-6">
                     {/* 顶部大卡片 */}
-                    <section className={`relative rounded-[22px] border px-6 pt-9 pb-7 shadow-xl ${
+                    <section className={`relative rounded-[20px] border px-6 pt-9 pb-7 shadow-2xl ${
                         dark
-                            ? 'bg-[#20212b] border-[#2e3040] shadow-black/40'
-                            : 'bg-white border-slate-200 shadow-slate-300/40'
+                            ? 'bg-[#0c1a33]/95 border-sky-500/30 shadow-black/50'
+                            : 'bg-white/95 border-sky-200 shadow-sky-900/10'
                     }`}>
+                        <div className="absolute top-0 inset-x-6 h-1 rounded-b bg-gradient-to-r from-[#0052a5] via-[#06b6d4] to-[#facc15]" />
                         {/* 右上角主题切换圆钮 */}
                         <button
                             onClick={toggleTheme}
@@ -322,22 +326,23 @@ export default function UserCenterPage() {
                             </div>
                         </div>
 
-                        {/* 内嵌欢迎 / Rating 卡片 */}
-                        <div className={`mt-5 rounded-2xl border px-5 py-5 text-center ${
+                        {/* 内嵌欢迎 / Rating 卡片（同济蓝图风） */}
+                        <div className={`mt-5 relative overflow-hidden rounded-2xl border px-5 py-5 text-center ${
                             dark
-                                ? 'bg-[#1a1b24] border-[#2e3040]'
-                                : 'bg-slate-50 border-slate-200'
+                                ? 'bg-[#081326] border-sky-500/25'
+                                : 'bg-sky-50/70 border-sky-200'
                         }`}>
+                            <div className="absolute left-0 top-3 bottom-3 w-1 rounded-r bg-amber-400" />
                             {b50 ? (
                                 <>
                                     <div className="flex items-center justify-center gap-2">
-                                        <span className={`text-xs font-bold tracking-wider ${dark ? 'text-indigo-300' : 'text-indigo-600'}`}>
+                                        <span className={`text-xs font-bold tracking-wider ${dark ? 'text-sky-300' : 'text-[#0052a5]'}`}>
                                             TJU RATING · {b50.dan.label}
                                         </span>
                                         {equippedPlate && (
                                             <span className={`text-[10px] font-black text-white px-2 py-0.5 rounded-full shadow ${
                                                 equippedPlate.kind === '神'
-                                                    ? 'bg-gradient-to-r from-pink-400 via-purple-500 to-sky-400'
+                                                    ? 'bg-gradient-to-r from-sky-400 via-[#0052a5] to-amber-400'
                                                     : equippedPlate.kind === '将'
                                                         ? 'bg-gradient-to-r from-amber-400 to-rose-500'
                                                         : 'bg-gradient-to-r from-emerald-400 to-teal-600'
@@ -348,13 +353,13 @@ export default function UserCenterPage() {
                                     </div>
                                     <div className={`mt-1 text-[42px] leading-none font-black font-mono bg-clip-text text-transparent ${
                                         dark
-                                            ? 'bg-gradient-to-r from-amber-300 via-pink-400 to-sky-400'
-                                            : 'bg-gradient-to-r from-amber-500 via-pink-500 to-indigo-600'
+                                            ? 'bg-gradient-to-r from-amber-300 via-sky-300 to-cyan-400'
+                                            : 'bg-gradient-to-r from-[#071c3e] via-[#0052a5] to-[#06b6d4]'
                                     }`}>
                                         {b50.totalRating}
                                     </div>
                                     <div className={`mt-3 text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                        B30: {b50.b35Rating}（{b50.b35.length}/30） · B10: {b50.b15Rating}（{b50.b15.length}/10）
+                                        BEST 40：{b50.b35.length} / 40 门（全学期合并计分）
                                     </div>
                                     <div className={`mt-1.5 text-[13px] font-semibold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
                                         GPA {Number(b50.gpa || 0).toFixed(2)} · {b50.totalCredit} 学分 · 均分 {b50.avgScore.toFixed(2)}

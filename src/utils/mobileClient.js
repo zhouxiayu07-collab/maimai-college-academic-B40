@@ -140,6 +140,8 @@ function buildReportFromTongjiData(data, user) {
                     examNature: c.scoreEaxmTypeI18n || '正常',
                     courseCategory: parsedCode.planCategory || c.publicCoursesName || '',
                     isPass: c.isPass === 1,
+                    updateTime: c.updateTime || '',
+                    semAvgGpa: Number(t.averagePoint) || 0,
                 };
             });
             return {

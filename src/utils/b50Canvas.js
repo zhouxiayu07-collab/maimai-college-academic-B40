@@ -9,7 +9,7 @@
 
 const NUM_FONT = '"Barlow","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
 const CANVAS_W = 2000;
-const CANVAS_H = 1760;
+const CANVAS_H = 1720;
 
 // 高对比纯色分框：沉稳饱满的难度主色，确保白色文字在任意浅/深主题背景上都锐利易读
 const TIER_STYLES = {
@@ -98,6 +98,19 @@ function rr(ctx, x, y, w, h, r) {
     ctx.closePath();
 }
 
+/** 建筑斜切倒角路径（右上 + 左下 45° 锐利切角，新包豪斯/工业机甲平面基因） */
+function chamfer(ctx, x, y, w, h, cut = 13) {
+    const c = Math.min(cut, w / 4, h / 4);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + w - c, y);
+    ctx.lineTo(x + w, y + c);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x + c, y + h);
+    ctx.lineTo(x, y + h - c);
+    ctx.closePath();
+}
+
 function fitText(ctx, text, maxWidth) {
     const s = String(text || '');
     if (ctx.measureText(s).width <= maxWidth) return s;
@@ -149,65 +162,16 @@ function drawDiamond(ctx, x, y, r, color) {
 
 export const B50_THEMES = [
     {
-        id: 'cherry',
-        name: '樱粉星河',
-        bgStops: ['#ffd6e6', '#ffe4f0', '#fff4f9', '#e2f0ff', '#f3e8ff'],
-        glows: ['rgba(255,255,255,0.68)', 'rgba(186,230,253,0.40)', 'rgba(255,243,224,0.45)'],
-        plateStops: ['#eef2ff', '#fdf2f8', '#e0f2fe', '#ede9fe'],
-        plateGlow: ['rgba(244,114,182,0.28)', 'rgba(167,139,250,0.16)'],
-        sparkleCols: ['#ffffff', '#fde047', '#f9a8d4', '#7dd3fc'],
-        divGrad: ['#e11d48', '#7c3aed', '#2563eb'],
-    },
-    {
-        id: 'ocean',
-        name: '海盐晴空',
-        bgStops: ['#d6f0ff', '#e4f6ff', '#f4fbff', '#e0e7ff', '#eef2ff'],
-        glows: ['rgba(255,255,255,0.68)', 'rgba(125,211,252,0.36)', 'rgba(167,243,208,0.32)'],
-        plateStops: ['#ecfeff', '#e0f2fe', '#f0fdfa', '#dbeafe'],
-        plateGlow: ['rgba(56,189,248,0.28)', 'rgba(45,212,191,0.16)'],
-        sparkleCols: ['#ffffff', '#7dd3fc', '#6ee7b7', '#fde047'],
-        divGrad: ['#0284c7', '#4f46e5', '#06b6d4'],
-    },
-    {
-        id: 'sunset',
-        name: '暮光珊瑚',
-        bgStops: ['#ffe2d6', '#ffd9e6', '#fff2de', '#e6edff', '#ffe6f0'],
-        glows: ['rgba(255,247,237,0.68)', 'rgba(253,186,116,0.32)', 'rgba(249,168,212,0.32)'],
-        plateStops: ['#fff7ed', '#fff1f2', '#fef3c7', '#fce7f3'],
-        plateGlow: ['rgba(251,146,60,0.28)', 'rgba(244,114,182,0.16)'],
-        sparkleCols: ['#ffffff', '#fde047', '#fdba74', '#f472b6'],
-        divGrad: ['#d97706', '#e11d48', '#7c3aed'],
-    },
-    {
-        id: 'night',
-        name: '夜幕极光',
-        bgStops: ['#1e1b4b', '#312e81', '#172554', '#0f172a', '#2e1065'],
-        glows: ['rgba(236,72,153,0.22)', 'rgba(56,189,248,0.20)', 'rgba(168,85,247,0.24)'],
-        plateStops: ['#e0e7ff', '#f3e8ff', '#dbeafe', '#fae8ff'],
-        plateGlow: ['rgba(192,132,252,0.30)', 'rgba(56,189,248,0.20)'],
-        sparkleCols: ['#ffffff', '#fde047', '#f0abfc', '#7dd3fc'],
-        divGrad: ['#f472b6', '#8b5cf6', '#38bdf8'],
-        isDark: true,
-    },
-    {
-        id: 'matcha',
-        name: '春日抹茶',
-        bgStops: ['#e0f7e3', '#fef6c3', '#e4f7f2', '#daf5e6', '#eaf5ff'],
-        glows: ['rgba(255,255,255,0.68)', 'rgba(134,239,172,0.30)', 'rgba(254,240,138,0.30)'],
-        plateStops: ['#f0fdf4', '#fefce8', '#ecfeff', '#dcfce7'],
-        plateGlow: ['rgba(74,222,128,0.24)', 'rgba(250,204,21,0.16)'],
-        sparkleCols: ['#ffffff', '#4ade80', '#fde047', '#38bdf8'],
-        divGrad: ['#15803d', '#0284c7', '#65a30d'],
-    },
-    {
-        id: 'galaxy',
-        name: '彩虹棱镜',
-        bgStops: ['#fde2f0', '#eae4ff', '#dfe9ff', '#dff8ea', '#fef3c7'],
-        glows: ['rgba(255,255,255,0.68)', 'rgba(196,181,253,0.34)', 'rgba(249,168,212,0.32)'],
-        plateStops: ['#fdf2f8', '#fefce8', '#ecfeff', '#f3e8ff'],
-        plateGlow: ['rgba(168,85,247,0.26)', 'rgba(250,204,21,0.18)'],
-        sparkleCols: ['#ffffff', '#f472b6', '#fde047', '#38bdf8', '#4ade80'],
-        divGrad: ['#e11d48', '#d97706', '#2563eb'],
+        id: 'siping-sakura',
+        name: '四平樱蓝',
+        bgStops: ['#e0f2fe', '#f0f9ff', '#fff1f2', '#e0f2fe', '#fce7f3'],
+        glows: ['rgba(244,114,182,0.20)', 'rgba(0,82,165,0.14)', 'rgba(56,189,248,0.18)'],
+        plateStops: ['#e0f2fe', '#fdf2f8', '#f0f9ff', '#ffe4e6'],
+        plateGlow: ['rgba(244,114,182,0.26)', 'rgba(2,132,199,0.20)'],
+        sparkleCols: ['#0052a5', '#f43f5e', '#38bdf8', '#facc15'],
+        divGrad: ['#0052a5', '#e11d48', '#0284c7'],
+        accent: '#f43f5e',
+        gold: '#facc15',
     },
 ];
 
@@ -216,72 +180,106 @@ function getThemeById(id) {
 }
 
 function drawBackground(ctx, bgImage, theme, seed) {
-    // 参考 maib50 成图背景：B35 暖粉/主题上章 → 中部柔白云雾过渡 → B15 清透冰蓝/微彩下章 + 半调波点 + 柔光放射
-    const g = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+    // TJU 专属「同济建筑蓝图 × 包豪斯街机海报」平面视觉底板
+    const g = ctx.createLinearGradient(0, 0, CANVAS_W, CANVAS_H);
     const stops = theme.bgStops;
     g.addColorStop(0.00, stops[0]);
     g.addColorStop(0.28, stops[1]);
-    g.addColorStop(0.54, stops[2]);
-    g.addColorStop(0.64, '#ffffff'); // B35 / B15 之间的柔和云雾分界亮带
-    g.addColorStop(0.72, stops[3]);
+    g.addColorStop(0.55, stops[2]);
+    g.addColorStop(0.78, stops[3]);
     g.addColorStop(1.00, stops[4] || stops[3]);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // 若用户手动上传了自定义底图，柔和铺底并叠一层轻雾保对比度
     if (bgImage) {
         ctx.save();
-        ctx.globalAlpha = 0.68;
+        ctx.globalAlpha = 0.65;
         const scale = Math.max(CANVAS_W / bgImage.width, CANVAS_H / bgImage.height);
         const dw = bgImage.width * scale;
         const dh = bgImage.height * scale;
         ctx.drawImage(bgImage, (CANVAS_W - dw) / 2, (CANVAS_H - dh) / 2, dw, dh);
-        ctx.globalAlpha = 0.30;
+        ctx.globalAlpha = 0.36;
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
         ctx.restore();
     }
 
-    // 1) 大胆高饱和斜向街机海报色带（四角破版张力，无角色）
+    const primary = theme.divGrad?.[0] || '#0052a5';
+    const secondary = theme.divGrad?.[2] || '#06b6d4';
+    const accent = theme.accent || '#ef4444';
+    const gold = theme.gold || '#facc15';
+
+    // 1) 建筑制图坐标网格 + 十字套准线（40px 细格 / 160px 主格）
     ctx.save();
-    const stripeCols = theme.divGrad || ['#e11d48', '#7c3aed', '#2563eb'];
-    const drawBand = (x0, y0, x1, y1, w, col, alpha) => {
-        ctx.save();
-        ctx.globalAlpha = theme.isDark ? alpha * 0.55 : alpha;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = w;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        ctx.stroke();
-        ctx.restore();
-    };
-    // 左上角斜向彩虹三连带
-    drawBand(-100, 180, 480, -80, 62, stripeCols[0], 0.55);
-    drawBand(-80, 260, 620, -60, 28, '#fde047', 0.68);
-    drawBand(-60, 320, 720, -40, 14, stripeCols[1], 0.45);
-    // 右上角斜向冲撞色带
-    drawBand(CANVAS_W - 520, -60, CANVAS_W + 100, 220, 58, stripeCols[2], 0.52);
-    drawBand(CANVAS_W - 640, -70, CANVAS_W + 80, 300, 24, '#f472b6', 0.55);
-    drawBand(CANVAS_W - 720, -60, CANVAS_W + 60, 360, 10, '#ffffff', 0.72);
-    // 两侧边缘垂直动感色条
-    drawBand(18, 420, 18, 1080, 12, stripeCols[0], 0.28);
-    drawBand(CANVAS_W - 18, 460, CANVAS_W - 18, 1120, 12, stripeCols[2], 0.28);
+    ctx.strokeStyle = theme.isDark ? 'rgba(56,189,248,0.08)' : 'rgba(0,82,165,0.065)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= CANVAS_W; x += 40) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke();
+    }
+    for (let y = 0; y <= CANVAS_H; y += 40) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke();
+    }
+    ctx.strokeStyle = theme.isDark ? 'rgba(56,189,248,0.16)' : 'rgba(0,82,165,0.13)';
+    ctx.lineWidth = 1.4;
+    for (let x = 80; x < CANVAS_W; x += 160) {
+        for (let y = 80; y < CANVAS_H; y += 160) {
+            ctx.beginPath();
+            ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y);
+            ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7);
+            ctx.stroke();
+        }
+    }
     ctx.restore();
 
-    // 2) 舞萌标志性八键同心圆环平面主视觉（机台 DNA，无角色）
+    // 2) 包豪斯大尺度几何色块与斜切蓝图张力（完全区别于上理彩虹丝带）
     ctx.save();
-    const ringCx = CANVAS_W / 2;
-    const ringCy = 1285;
-    ctx.globalAlpha = theme.isDark ? 0.16 : 0.36;
-    ctx.strokeStyle = '#ffffff';
+    ctx.globalAlpha = theme.isDark ? 0.34 : 0.88;
+    // 左上角同济蓝斜切三角块 + 信号黄制图条
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(310, 0); ctx.lineTo(0, 210); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = gold;
+    ctx.beginPath();
+    ctx.moveTo(310, 0); ctx.lineTo(348, 0); ctx.lineTo(0, 236); ctx.lineTo(0, 210); ctx.closePath();
+    ctx.fill();
+
+    // 右上角建筑蓝图斜切条 + 朱红锚点方块
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.moveTo(CANVAS_W - 220, 0); ctx.lineTo(CANVAS_W, 0); ctx.lineTo(CANVAS_W, 195); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.fillRect(CANVAS_W - 28, 224, 14, 72);
+    ctx.fillStyle = primary;
+    ctx.fillRect(CANVAS_W - 28, 304, 14, 24);
+
+    // 左下角与右下角建筑标尺刻度与经纬度微排版
+    ctx.globalAlpha = theme.isDark ? 0.45 : 0.55;
+    ctx.fillStyle = theme.isDark ? '#38bdf8' : '#0052a5';
+    for (let y = 320; y < 1620; y += 20) {
+        const major = y % 100 === 0;
+        ctx.fillRect(10, y, major ? 16 : 8, major ? 2 : 1);
+        ctx.fillRect(CANVAS_W - (major ? 26 : 18), y, major ? 16 : 8, major ? 2 : 1);
+    }
+    ctx.font = '800 11px "Barlow","Segoe UI",monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('TJU // 31°17\'N 121°30\'E // EST.1907', 48, CANVAS_H - 18);
+    ctx.textAlign = 'right';
+    ctx.fillText('SIPING SAKURA BLUEPRINT // BEST 40', CANVAS_W - 48, CANVAS_H - 18);
+    ctx.restore();
+
+    // 3) 建筑圆规同心弧与等轴测制图辅助圆（中景主视觉）
+    ctx.save();
+    const ringCx = CANVAS_W * 0.52;
+    const ringCy = 1190;
+    ctx.globalAlpha = theme.isDark ? 0.16 : 0.22;
     for (const [rrR, lw, dash, col] of [
-        [360, 26, [], '#ffffff'],
-        [455, 8, [32, 18], stripeCols[0]],
-        [560, 18, [], '#ffffff'],
-        [690, 5, [18, 14], stripeCols[2]],
-        [830, 14, [], 'rgba(255,255,255,0.65)'],
+        [340, 2.5, [], primary],
+        [450, 4, [24, 14], secondary],
+        [590, 2, [], primary],
+        [720, 6, [6, 18], accent],
+        [860, 1.5, [14, 10], primary],
     ]) {
         ctx.strokeStyle = col;
         ctx.lineWidth = lw;
@@ -291,30 +289,29 @@ function drawBackground(ctx, bgImage, theme, seed) {
         ctx.stroke();
     }
     ctx.setLineDash([]);
-    // 圆环上 8 枚按键菱形刻度
-    for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4 + Math.PI / 8;
-        const bx = ringCx + Math.cos(a) * 560;
-        const by = ringCy + Math.sin(a) * 560;
-        drawDiamond(ctx, bx, by, 14, i % 2 === 0 ? '#fde047' : '#ffffff');
-    }
+    // 轴线十字
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ringCx - 640, ringCy); ctx.lineTo(ringCx + 640, ringCy);
+    ctx.moveTo(ringCx, ringCy - 520); ctx.lineTo(ringCx, ringCy + 520);
+    ctx.stroke();
     ctx.restore();
 
-    // 3) 彩粉/冰蓝双向印刷半调波点纹理（明显街机印刷感）
+    // 4) 四角极轻同济蓝图点阵（随主题配色，无粉紫杂色）
     ctx.save();
-    const step = 36;
+    const step = 38;
     for (let y = 18; y < CANVAS_H; y += step) {
         const rowShift = ((y / step) % 2) * (step / 2);
         for (let x = 18; x < CANVAS_W; x += step) {
             const dx = (x + rowShift - CANVAS_W / 2) / (CANVAS_W / 2);
             const dy = (y - CANVAS_H * 0.48) / (CANVAS_H * 0.52);
             const edge = Math.min(1, Math.hypot(dx, dy));
-            if (edge < 0.32) continue;
-            const r = 1.6 + (edge - 0.32) * 8.2;
-            const isLower = y > 1280;
+            if (edge < 0.40) continue;
+            const r = 1.4 + (edge - 0.40) * 6.5;
             ctx.fillStyle = theme.isDark
-                ? 'rgba(255,255,255,0.12)'
-                : (isLower ? 'rgba(56,189,248,0.22)' : 'rgba(244,114,182,0.22)');
+                ? 'rgba(56,189,248,0.14)'
+                : (theme.id === 'siping-sakura' && y < 1100 ? 'rgba(244,63,94,0.14)' : 'rgba(0,82,165,0.13)');
             ctx.beginPath();
             ctx.arc(x + rowShift, y, r, 0, Math.PI * 2);
             ctx.fill();
@@ -322,7 +319,7 @@ function drawBackground(ctx, bgImage, theme, seed) {
     }
     ctx.restore();
 
-    // 4) 柔和光晕云团（B30 四角 + 中部高亮带 + B10 底部）
+    // 4.5) 柔和主题光晕
     const glowCoords = [
         [240, 160, 460],
         [1780, 220, 480],
@@ -332,67 +329,155 @@ function drawBackground(ctx, bgImage, theme, seed) {
     ];
     glowCoords.forEach(([bx, by, br], i) => {
         const rg = ctx.createRadialGradient(bx, by, 16, bx, by, br);
-        rg.addColorStop(0, theme.glows[i % theme.glows.length] || 'rgba(255,255,255,0.52)');
+        rg.addColorStop(0, theme.glows[i % theme.glows.length] || 'rgba(255,255,255,0.45)');
         rg.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = rg;
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     });
 
-    // 5) 从右下角升起、左侧为顶部的超大宽幅彩虹半拱（总宽 ≈ 画面宽度一半 1000px，柔透不抢卡）
+    // 5) TJU 包豪斯建筑斜向结构光束与等轴测桁架（彻底替代原彩虹弧带）
     ctx.save();
-    const rbCols = ['#fb7185', '#fbbf24', '#4ade80', '#38bdf8', '#c084fc'];
-    const bandW = 204; // 5 条 × 200px ≈ 1000px（画面宽度一半）
-    rbCols.forEach((col, i) => {
-        ctx.globalAlpha = theme.isDark ? 0.16 : 0.24;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = bandW;
+    const beams = [
+        { offset: -260, width: 220, col: primary,   alpha: theme.isDark ? 0.16 : 0.10 },
+        { offset: -20,  width: 150, col: secondary, alpha: theme.isDark ? 0.14 : 0.11 },
+        { offset: 140,  width: 22,  col: gold,      alpha: theme.isDark ? 0.24 : 0.34 },
+        { offset: 186,  width: 10,  col: accent,    alpha: theme.isDark ? 0.28 : 0.32 },
+        { offset: 280,  width: 180, col: primary,   alpha: theme.isDark ? 0.10 : 0.06 },
+    ];
+    for (const b of beams) {
+        ctx.globalAlpha = b.alpha;
+        ctx.strokeStyle = b.col;
+        ctx.lineWidth = b.width;
         ctx.lineCap = 'butt';
-        const off = i * 200 - 300;
         ctx.beginPath();
-        // 起点：右下角；弧度宽阔柔顺向上左拱起；终点：左侧边缘高处（左边为顶部）
-        ctx.moveTo(CANVAS_W + 120, CANVAS_H + 80 + off);
-        ctx.bezierCurveTo(
-            CANVAS_W * 0.72, CANVAS_H * 0.42 + off,
-            CANVAS_W * 0.30, 340 + off,
-            -120, 420 + off
-        );
+        // 从左下斜向切至右上的刚性建筑结构光带（32° 制图倾角）
+        ctx.moveTo(-160, 1340 + b.offset);
+        ctx.lineTo(CANVAS_W + 160, 320 + b.offset);
         ctx.stroke();
-    });
+    }
+
+    // 建筑桁架细辅助线与角度标注圆弧
+    ctx.globalAlpha = theme.isDark ? 0.22 : 0.18;
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.moveTo(-120, 1460);
+    ctx.lineTo(CANVAS_W + 120, 440);
+    ctx.moveTo(-120, 1020);
+    ctx.lineTo(CANVAS_W + 120, 0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 几何实心锚点与空心制图圆
+    ctx.globalAlpha = theme.isDark ? 0.28 : 0.24;
+    ctx.strokeStyle = secondary;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(1660, 740, 86, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(340, 960, 58, 0, Math.PI * 2); ctx.stroke();
+
+    // 5.5) 超大建筑线框幽灵字体（杂志海报感：右上 1907 / 左下 TJU）
+    ctx.save();
+    ctx.font = 'italic 900 340px "Barlow","Segoe UI Black","Arial Black",sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = theme.isDark ? 'rgba(56,189,248,0.16)' : 'rgba(0,82,165,0.11)';
+    ctx.strokeText('1907', CANVAS_W - 60, 620);
+    ctx.textAlign = 'left';
+    ctx.font = 'italic 900 360px "Barlow","Segoe UI Black","Arial Black",sans-serif';
+    ctx.strokeStyle = theme.isDark ? 'rgba(250,204,21,0.13)' : 'rgba(0,82,165,0.09)';
+    ctx.strokeText('TJU', 54, 1140);
+    ctx.restore();
+
+    // 等轴测 3D 建筑线框立方体（同济建筑学院视觉符号）
+    const drawIsoCube = (cx, cy, s, col, alpha) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.2;
+        const dx = s * 0.866;
+        const dy = s * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - s);
+        ctx.lineTo(cx + dx, cy - dy);
+        ctx.lineTo(cx + dx, cy + dy);
+        ctx.lineTo(cx, cy + s);
+        ctx.lineTo(cx - dx, cy + dy);
+        ctx.lineTo(cx - dx, cy - dy);
+        ctx.closePath();
+        ctx.moveTo(cx, cy - s); ctx.lineTo(cx, cy);
+        ctx.moveTo(cx + dx, cy - dy); ctx.lineTo(cx, cy);
+        ctx.moveTo(cx - dx, cy - dy); ctx.lineTo(cx, cy);
+        ctx.moveTo(cx, cy); ctx.lineTo(cx, cy + s);
+        ctx.stroke();
+        ctx.restore();
+    };
+    drawIsoCube(1840, 980, 64, primary, theme.isDark ? 0.34 : 0.24);
+    drawIsoCube(1840, 980, 36, gold, theme.isDark ? 0.42 : 0.34);
+    drawIsoCube(150, 760, 52, secondary, theme.isDark ? 0.32 : 0.24);
+    drawIsoCube(1000, 960, 76, primary, theme.isDark ? 0.20 : 0.14);
+
     ctx.globalAlpha = 1;
     ctx.restore();
 
-    // 6) 底部左右大胆对称斜切三角 + 撞色细条
+    // 5.8) 新包豪斯深海蓝海报外框与顶部信息标尺条
     ctx.save();
-    ctx.globalAlpha = theme.isDark ? 0.28 : 0.48;
-    ctx.fillStyle = stripeCols[0];
+    ctx.strokeStyle = theme.isDark ? '#38bdf8' : '#071c3e';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, CANVAS_W - 14, CANVAS_H - 14);
+    ctx.fillStyle = theme.isDark ? '#0b2246' : '#071c3e';
+    ctx.fillRect(0, 0, CANVAS_W, 20);
+    ctx.fillStyle = gold;
+    ctx.fillRect(0, 0, 120, 20);
+    ctx.fillStyle = accent;
+    ctx.fillRect(120, 0, 42, 20);
+    ctx.font = '800 11px "Barlow","Segoe UI",monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#071c3e';
+    ctx.fillText('TJU // B40', 18, 10.5);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillText('TONGJI UNIVERSITY · SHANGHAI · ARCHIVE RECORD · BEST 40 EDITION', 178, 10.5);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#facc15';
+    ctx.fillText('NO.1907 // BAUHAUS GRID SYSTEM', CANVAS_W - 22, 10.5);
+    ctx.restore();
+
+    // 6) 底部左右包豪斯斜切三角 + 撞色细条
+    ctx.save();
+    ctx.globalAlpha = theme.isDark ? 0.34 : 0.72;
+    ctx.fillStyle = primary;
     ctx.beginPath();
-    ctx.moveTo(0, CANVAS_H - 180);
-    ctx.lineTo(290, CANVAS_H);
+    ctx.moveTo(0, CANVAS_H - 170);
+    ctx.lineTo(270, CANVAS_H);
     ctx.lineTo(0, CANVAS_H);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#fde047';
+    ctx.fillStyle = gold;
     ctx.beginPath();
-    ctx.moveTo(0, CANVAS_H - 196);
-    ctx.lineTo(318, CANVAS_H);
-    ctx.lineTo(300, CANVAS_H);
-    ctx.lineTo(0, CANVAS_H - 184);
+    ctx.moveTo(0, CANVAS_H - 186);
+    ctx.lineTo(298, CANVAS_H);
+    ctx.lineTo(280, CANVAS_H);
+    ctx.lineTo(0, CANVAS_H - 174);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = stripeCols[2];
+    ctx.fillStyle = secondary;
     ctx.beginPath();
-    ctx.moveTo(CANVAS_W, CANVAS_H - 180);
-    ctx.lineTo(CANVAS_W - 290, CANVAS_H);
+    ctx.moveTo(CANVAS_W, CANVAS_H - 170);
+    ctx.lineTo(CANVAS_W - 270, CANVAS_H);
     ctx.lineTo(CANVAS_W, CANVAS_H);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#f472b6';
+    ctx.fillStyle = accent;
     ctx.beginPath();
-    ctx.moveTo(CANVAS_W, CANVAS_H - 196);
-    ctx.lineTo(CANVAS_W - 318, CANVAS_H);
-    ctx.lineTo(CANVAS_W - 300, CANVAS_H);
-    ctx.lineTo(CANVAS_W, CANVAS_H - 184);
+    ctx.moveTo(CANVAS_W, CANVAS_H - 186);
+    ctx.lineTo(CANVAS_W - 298, CANVAS_H);
+    ctx.lineTo(CANVAS_W - 280, CANVAS_H);
+    ctx.lineTo(CANVAS_W, CANVAS_H - 174);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -553,224 +638,134 @@ function drawHeader(ctx, data, opts, images, theme, seed) {
     const topY = 26;
     const headerH = 212;
 
-    // 1) 右侧：紧贴参考图「舞萌DX 2027」立体贴纸风标志（加柔光高光、紧凑双云朵、圆润粉白渐变 2027）
-    const logoCX = CANVAS_W - 246;
+    // 1) 右侧：TJU 专属「同济包豪斯建筑铭牌」立体徽章（完全独立于上理云朵风格）
+    const logoCX = CANVAS_W - 248;
     ctx.save();
-    ctx.translate(logoCX, topY + 106);
-    ctx.scale(1.18, 1.18);
+    ctx.translate(logoCX, topY + 108);
 
-    const drawCuteCloud = (cx, cy, s) => {
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(s, s);
-        const cloudPath = () => {
-            ctx.beginPath();
-            ctx.arc(-16, 4, 11, Math.PI * 0.5, Math.PI * 1.45);
-            ctx.arc(-3, -6, 14, Math.PI * 0.95, Math.PI * 1.9);
-            ctx.arc(14, -2, 11, Math.PI * 1.15, Math.PI * 0.25);
-            ctx.arc(20, 6, 9, Math.PI * 1.4, Math.PI * 0.5);
-            ctx.lineTo(-16, 15);
-            ctx.closePath();
-        };
-        cloudPath();
-        ctx.lineWidth = 7;
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = '#1b265e';
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-        ctx.restore();
-    };
-
-    // 彩虹弧线（紧凑贴在左上）
+    // 底层斜切几何蓝图盾板 + 投影
     ctx.save();
-    ctx.translate(-82, -38);
-    ctx.rotate(-0.24);
-    const rbCols = ['#ff4d8d', '#ff922b', '#ffd43b', '#38d9a9', '#339af0'];
-    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(0,45,98,0.30)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 7;
     ctx.beginPath();
-    ctx.arc(0, 0, 38, Math.PI * 0.96, Math.PI * 1.98);
-    ctx.lineWidth = 30;
-    ctx.strokeStyle = '#1b265e';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, 38, Math.PI * 0.96, Math.PI * 1.98);
-    ctx.lineWidth = 23;
+    ctx.moveTo(-168, -82);
+    ctx.lineTo(182, -82);
+    ctx.lineTo(156, 86);
+    ctx.lineTo(-194, 86);
+    ctx.closePath();
+    const shieldG = ctx.createLinearGradient(-190, -82, 180, 86);
+    shieldG.addColorStop(0, '#071c3e');
+    shieldG.addColorStop(0.52, '#0052a5');
+    shieldG.addColorStop(1, '#0284c7');
+    ctx.fillStyle = shieldG;
+    ctx.fill();
+    ctx.lineWidth = 4;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
-    rbCols.forEach((col, i) => {
-        ctx.beginPath();
-        ctx.arc(0, 0, 47 - i * 4.4, Math.PI * 0.96, Math.PI * 1.98);
-        ctx.lineWidth = 4.9;
-        ctx.strokeStyle = col;
-        ctx.stroke();
-    });
     ctx.restore();
 
-    // 两朵白云（贴近字母边沿）
-    drawCuteCloud(-112, -20, 0.72);
-    drawCuteCloud(72, -62, 0.74);
+    // 内部裁切：细蓝图网格 + 包豪斯朱红斜杠 + 亮黄切角块
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-168, -82);
+    ctx.lineTo(182, -82);
+    ctx.lineTo(156, 86);
+    ctx.lineTo(-194, 86);
+    ctx.closePath();
+    ctx.clip();
 
-    // 上层：与 2027 同款 3D 珍珠白+粉紫立体贴纸风 TJU
-    const usstLetters = [
-        { ch: 'T', x: -54, y: -38 },
-        { ch: 'J', x: 0,   y: -38 },
-        { ch: 'U', x: 54,  y: -38 },
-    ];
-    const uFont = 'italic 900 60px "Segoe UI Black","Arial Black",sans-serif';
-    const uPinkGrad = ctx.createLinearGradient(-96, -64, 96, -12);
-    uPinkGrad.addColorStop(0, '#ff64a8');
-    uPinkGrad.addColorStop(0.5, '#c084fc');
-    uPinkGrad.addColorStop(1, '#f03e94');
-    const uFaceGrad = ctx.createLinearGradient(0, -64, 0, -12);
-    uFaceGrad.addColorStop(0, '#ffffff');
-    uFaceGrad.addColorStop(0.62, '#fff5fa');
-    uFaceGrad.addColorStop(1, '#fce7f3');
+    ctx.strokeStyle = 'rgba(125,211,252,0.16)';
+    ctx.lineWidth = 1;
+    for (let gx = -200; gx <= 200; gx += 20) {
+        ctx.beginPath(); ctx.moveTo(gx, -90); ctx.lineTo(gx, 90); ctx.stroke();
+    }
+    for (let gy = -90; gy <= 90; gy += 20) {
+        ctx.beginPath(); ctx.moveTo(-200, gy); ctx.lineTo(200, gy); ctx.stroke();
+    }
 
+    // 左侧朱红 + 亮黄包豪斯斜条
+    ctx.fillStyle = theme.accent || '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(-170, -82); ctx.lineTo(-138, -82); ctx.lineTo(-164, 86); ctx.lineTo(-196, 86); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = theme.gold || '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(-136, -82); ctx.lineTo(-124, -82); ctx.lineTo(-150, 86); ctx.lineTo(-162, 86); ctx.closePath();
+    ctx.fill();
+
+    // 右侧电青半圆建筑圆规弧
+    ctx.strokeStyle = 'rgba(34,211,238,0.45)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(138, -14, 54, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.arc(138, -14, 72, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 底部深海蓝 2027 铭牌带
+    ctx.fillStyle = 'rgba(6,18,40,0.86)';
+    ctx.fillRect(-200, 26, 400, 64);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-200, 24, 400, 3);
+    ctx.restore();
+
+    // 上层主标：锐利工业立体 TJU
+    ctx.save();
+    ctx.font = 'italic 900 84px "Barlow","Segoe UI Black","Arial Black",sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    ctx.font = uFont;
+    ctx.fillStyle = '#06152d';
+    ctx.fillText('T J U', 8, -22);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeText('T J U', 3, -27);
+    const tjuFace = ctx.createLinearGradient(0, -68, 0, 12);
+    tjuFace.addColorStop(0, '#ffffff');
+    tjuFace.addColorStop(0.65, '#e0f2fe');
+    tjuFace.addColorStop(1, '#bae6fd');
+    ctx.fillStyle = tjuFace;
+    ctx.fillText('T J U', 3, -27);
+    ctx.restore();
 
-    // 1) 深蓝厚外轮廓 + 柔和底影
+    // 下层：2027 + EST.1907 建筑微排版
     ctx.save();
-    ctx.shadowColor = 'rgba(27,38,94,0.22)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 4;
-    for (const l of usstLetters) {
-        ctx.lineWidth = 22;
-        ctx.strokeStyle = '#1b265e';
-        ctx.strokeText(l.ch, l.x, l.y + 4);
-    }
+    ctx.font = `italic 900 38px ${NUM_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#facc15';
+    ctx.fillText('2027', -120, 56);
+
+    ctx.font = '800 13px "Barlow","Segoe UI",monospace';
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillText('ACADEMIC B40', -8, 48);
+    ctx.font = '700 11px "Barlow","Segoe UI",monospace';
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText('TONGJI · EST.1907', -8, 66);
     ctx.restore();
 
-    // 2) 粗白贴纸外边
-    for (const l of usstLetters) {
-        ctx.lineWidth = 17;
-        ctx.strokeStyle = '#ffffff';
-        ctx.strokeText(l.ch, l.x, l.y + 1);
-    }
-
-    // 3) 饱满热粉→紫立体厚边
-    for (const l of usstLetters) {
-        ctx.lineWidth = 10;
-        ctx.strokeStyle = '#d63384';
-        ctx.strokeText(l.ch, l.x, l.y + 4);
-        ctx.fillStyle = uPinkGrad;
-        ctx.fillText(l.ch, l.x, l.y + 4);
-    }
-
-    // 4) 洁白→淡粉饱满字面
-    for (const l of usstLetters) {
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#f9a8d4';
-        ctx.strokeText(l.ch, l.x, l.y - 1);
-        ctx.fillStyle = uFaceGrad;
-        ctx.fillText(l.ch, l.x, l.y - 1);
-    }
-
-    // 下层：饱满紧凑 3D 甜粉紫 2027（紧密咬合在上层下方）
-    ctx.save();
-    ctx.translate(-2, 30);
-    ctx.rotate(-0.015);
-
-    const drawDigitLayer = (ch, dx, dy, font, drawFn) => {
-        ctx.save();
-        ctx.translate(dx, dy);
-        ctx.font = font;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.lineJoin = 'round';
-        drawFn();
-        ctx.restore();
-    };
-
-    const yFont = 'italic 900 94px "Segoe UI Black","Arial Black",sans-serif';
-    const digits = [
-        { ch: '2', x: -86, y: 2 },
-        { ch: '0', x: -28, y: 2 },
-        { ch: '2', x: 30,  y: 2 },
-        { ch: '7', x: 88,  y: 2 },
-    ];
-
-    // 深蓝厚外轮廓 + 柔和底影
-    ctx.save();
-    ctx.shadowColor = 'rgba(27,38,94,0.24)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 6;
-    for (const d of digits) {
-        drawDigitLayer(d.ch, d.x, d.y + 6, yFont, () => {
-            ctx.lineWidth = 30;
-            ctx.strokeStyle = '#1b265e';
-            ctx.strokeText(d.ch, 0, 0);
-        });
-    }
+    // 右上角准星小星芒
+    drawSparkle(ctx, 168, -74, 10, '#facc15', 0.95);
     ctx.restore();
 
-    // 粗白贴纸外边
-    for (const d of digits) {
-        drawDigitLayer(d.ch, d.x, d.y + 2, yFont, () => {
-            ctx.lineWidth = 23;
-            ctx.strokeStyle = '#ffffff';
-            ctx.strokeText(d.ch, 0, 0);
-        });
-    }
-
-    // 饱满热粉→紫立体厚边
-    const pGrad = ctx.createLinearGradient(-120, -34, 120, 44);
-    pGrad.addColorStop(0, '#ff64a8');
-    pGrad.addColorStop(0.5, '#c084fc');
-    pGrad.addColorStop(1, '#f03e94');
-    for (const d of digits) {
-        drawDigitLayer(d.ch, d.x, d.y + 6, yFont, () => {
-            ctx.lineWidth = 14;
-            ctx.strokeStyle = '#d63384';
-            ctx.strokeText(d.ch, 0, 0);
-            ctx.fillStyle = pGrad;
-            ctx.fillText(d.ch, 0, 0);
-        });
-    }
-
-    // 洁白→淡粉饱满字面（四个数字统一采用立体珍珠贴纸质感）
-    const faceGrad = ctx.createLinearGradient(0, -34, 0, 34);
-    faceGrad.addColorStop(0, '#ffffff');
-    faceGrad.addColorStop(0.62, '#fff5fa');
-    faceGrad.addColorStop(1, '#fce7f3');
-    for (const d of digits) {
-        drawDigitLayer(d.ch, d.x, d.y - 2, yFont, () => {
-            ctx.lineWidth = 4;
-            ctx.strokeStyle = '#f9a8d4';
-            ctx.strokeText(d.ch, 0, 0);
-            ctx.fillStyle = faceGrad;
-            ctx.fillText(d.ch, 0, 0);
-        });
-    }
-
-    ctx.restore();
-
-    drawSparkle(ctx, -124, 18, 9, '#ffffff', 0.92);
-    drawSparkle(ctx, 130, -6, 11, '#fde047', 0.95);
-    ctx.restore();
-
-    // 2) 左侧：全幅展板式玩家名牌（靠左摆放，右侧留给 USST B50« 2027 标志）
+    // 2) 左侧：全幅展板式玩家名牌（靠左摆放，右侧留给 TJU 2027 建筑铭牌）
     const cardX = 48;
     const cardY = topY + 12;
     const cardW = 1440;
     const cardH = 192;
 
-    // 展板投影
+    // 展板新包豪斯硬朗投影（斜切倒角）
     ctx.save();
-    ctx.shadowColor = 'rgba(88,28,135,0.22)';
-    ctx.shadowBlur = 22;
-    ctx.shadowOffsetY = 8;
-    rr(ctx, cardX, cardY, cardW, cardH, 16);
-    ctx.fillStyle = '#ffffff';
+    chamfer(ctx, cardX + 7, cardY + 7, cardW, cardH, 22);
+    ctx.fillStyle = theme.isDark ? 'rgba(56,189,248,0.35)' : '#071c3e';
     ctx.fill();
     ctx.restore();
 
-    // 展板裁剪背景（优先使用用户上传的「顶部展板」图片，否则渲染柔和街机插画风渐变底）
+    // 展板裁剪背景（斜切倒角）
     ctx.save();
-    rr(ctx, cardX, cardY, cardW, cardH, 16);
+    chamfer(ctx, cardX, cardY, cardW, cardH, 22);
     ctx.clip();
     if (images.plate) {
         const s = Math.max(cardW / images.plate.width, cardH / images.plate.height);
@@ -854,15 +849,23 @@ function drawHeader(ctx, data, opts, images, theme, seed) {
         ctx.fillStyle = wg;
         ctx.fillRect(cardX, cardY, fadeW, cardH);
 
-        // 粉 / 天蓝 斜向速度条纹（沿渐变边缘淡出）
+        // 同济蓝 / 电青 / 包豪斯黄斜向制图条纹（沿渐变边缘淡出）
         ctx.save();
         ctx.beginPath();
         ctx.rect(cardX, cardY, fadeW, cardH);
         ctx.clip();
+        ctx.strokeStyle = 'rgba(0,82,165,0.06)';
+        ctx.lineWidth = 1;
+        for (let gx = cardX; gx < cardX + fadeW * 0.72; gx += 22) {
+            ctx.beginPath(); ctx.moveTo(gx, cardY); ctx.lineTo(gx, cardY + cardH); ctx.stroke();
+        }
+        for (let gy = cardY; gy < cardY + cardH; gy += 22) {
+            ctx.beginPath(); ctx.moveTo(cardX, gy); ctx.lineTo(cardX + fadeW * 0.72, gy); ctx.stroke();
+        }
         const stripes = [
-            { off: 0.30, w: 46, c: 'rgba(244,114,182,0.20)' },
-            { off: 0.36, w: 18, c: 'rgba(125,211,252,0.28)' },
-            { off: 0.41, w: 8, c: 'rgba(253,224,71,0.32)' },
+            { off: 0.30, w: 42, c: 'rgba(0,82,165,0.16)' },
+            { off: 0.36, w: 18, c: 'rgba(6,182,212,0.24)' },
+            { off: 0.41, w: 7,  c: 'rgba(250,204,21,0.42)' },
             { off: 0.52, w: 30, c: 'rgba(196,181,253,0.20)' },
         ];
         for (const s of stripes) {
@@ -880,33 +883,35 @@ function drawHeader(ctx, data, opts, images, theme, seed) {
                 const dy = cardY + 14 + j * 24;
                 const t = 1 - i / 26;
                 if (dx > cardX + fadeW) continue;
-                ctx.fillStyle = `rgba(244,114,182,${0.05 + t * 0.12})`;
-                ctx.beginPath(); ctx.arc(dx, dy, 2.2 + t * 1.4, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = `rgba(0,82,165,${0.06 + t * 0.12})`;
+                ctx.beginPath(); ctx.arc(dx, dy, 2.0 + t * 1.2, 0, Math.PI * 2); ctx.fill();
             }
         }
-        // 底部细彩虹线
+        // 底部同济蓝→电青→信号黄制图底线
         const rb = ctx.createLinearGradient(cardX, 0, cardX + fadeW, 0);
-        rb.addColorStop(0, 'rgba(244,114,182,0.85)');
-        rb.addColorStop(0.35, 'rgba(253,224,71,0.8)');
-        rb.addColorStop(0.65, 'rgba(125,211,252,0.8)');
-        rb.addColorStop(1, 'rgba(196,181,253,0)');
+        rb.addColorStop(0, 'rgba(0,82,165,0.92)');
+        rb.addColorStop(0.42, 'rgba(6,182,212,0.88)');
+        rb.addColorStop(0.75, 'rgba(250,204,21,0.85)');
+        rb.addColorStop(1, 'rgba(239,68,68,0)');
         ctx.fillStyle = rb;
-        ctx.fillRect(cardX, cardY + cardH - 7, fadeW, 4);
+        ctx.fillRect(cardX, cardY + cardH - 6, fadeW, 4);
         ctx.restore();
-        drawSparkle(ctx, cardX + fadeW * 0.62, cardY + 26, 9, '#f9a8d4', 0.9);
-        drawSparkle(ctx, cardX + fadeW * 0.78, cardY + cardH - 34, 7, '#7dd3fc', 0.9);
+        drawSparkle(ctx, cardX + fadeW * 0.62, cardY + 26, 8, '#0284c7', 0.9);
+        drawSparkle(ctx, cardX + fadeW * 0.78, cardY + cardH - 34, 7, '#facc15', 0.95);
     }
     ctx.restore();
 
-    // 展板白边 + 柔和内蓝灰描边（还原参考图细腻金属外框）
-    rr(ctx, cardX, cardY, cardW, cardH, 16);
+    // 展板新包豪斯斜切外框 + 三原色套准小方块
+    chamfer(ctx, cardX, cardY, cardW, cardH, 22);
     ctx.lineWidth = 4;
-    ctx.strokeStyle = '#3b4a7a';
+    ctx.strokeStyle = theme.isDark ? '#38bdf8' : '#071c3e';
     ctx.stroke();
-    rr(ctx, cardX + 2.5, cardY + 2.5, cardW - 5, cardH - 5, 14);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(cardX + cardW - 58, cardY + 8, 10, 10);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(cardX + cardW - 44, cardY + 8, 10, 10);
+    ctx.fillStyle = '#06b6d4';
+    ctx.fillRect(cardX + cardW - 30, cardY + 8, 10, 10);
 
     // 左侧竖向头像框（清澈天蓝+纯白双层描边）
     const avX = cardX + 14;
@@ -1124,33 +1129,31 @@ function drawHeader(ctx, data, opts, images, theme, seed) {
     ctx.fillText(data.dan.label, danX + danW / 2, nameY + 1);
     ctx.restore();
 
-    // 第三行：紧贴特写参考图的彩虹外框 B30 + B10 = TOTAL 数据胶囊（紧凑文字）
+    // 第三行：统一 BEST 40 数据胶囊（同济蓝→樱绯→电青）
     const barY = cardY + 140;
     const barH = 36;
     const rbBorder = ctx.createLinearGradient(infoX, barY, infoX + infoW, barY);
-    rbBorder.addColorStop(0, '#fb7185');
-    rbBorder.addColorStop(0.25, '#fde047');
-    rbBorder.addColorStop(0.5, '#6ee7b7');
-    rbBorder.addColorStop(0.75, '#7dd3fc');
-    rbBorder.addColorStop(1, '#c4b5fd');
+    rbBorder.addColorStop(0, '#0052a5');
+    rbBorder.addColorStop(0.5, '#f43f5e');
+    rbBorder.addColorStop(1, '#0284c7');
     rr(ctx, infoX, barY, infoW, barH, 18);
     ctx.fillStyle = rbBorder;
     ctx.fill();
 
     rr(ctx, infoX + 3, barY + 3, infoW - 6, barH - 6, 15);
     const barInner = ctx.createLinearGradient(infoX, barY, infoX + infoW, barY);
-    barInner.addColorStop(0, '#fef9c3');
+    barInner.addColorStop(0, '#eff6ff');
     barInner.addColorStop(0.5, '#ffffff');
-    barInner.addColorStop(1, '#f0f9ff');
+    barInner.addColorStop(1, '#fff1f2');
     ctx.fillStyle = barInner;
     ctx.fill();
 
-    ctx.font = `800 20px ${NUM_FONT}`;
+    ctx.font = `800 19px ${NUM_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#1e1b4b';
+    ctx.fillStyle = '#071c3e';
     ctx.fillText(
-        `B30: ${data.b35Rating}  +  B10: ${data.b15Rating}  =  ${data.totalRating}`,
+        `BEST 40 (${data.b35.length}/40)  ·  GPA ${Number(data.gpa || 0).toFixed(2)}  ·  RATING ${data.totalRating}`,
         infoX + infoW / 2, barY + barH / 2 + 1
     );
 
@@ -2607,30 +2610,43 @@ function drawTrayMedal(ctx, x, y, w, h, label, kind) {
 function drawCourseCard(ctx, x, y, w, h, course, rankIndex) {
     const st = TIER_STYLES[course.tier] || TIER_STYLES.BASIC;
 
-    // 外投影隔离（干净轻微阴影）
+    // 新包豪斯硬朗偏移投影（斜切倒角卡片，彻底区别于圆角卡片）
     ctx.save();
-    ctx.shadowColor = 'rgba(30,27,75,0.22)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
-    rr(ctx, x, y, w, h, 10);
-    ctx.fillStyle = st.top1;
+    chamfer(ctx, x + 4, y + 4, w, h, 14);
+    ctx.fillStyle = 'rgba(7,28,62,0.34)';
     ctx.fill();
     ctx.restore();
 
-    // 卡片裁剪主体：纯色分框（无杂乱斜纹/强渐变）
+    // 卡片裁剪主体：斜切倒角 + 极轻建筑蓝图微网格
     ctx.save();
     resetShadow(ctx);
-    rr(ctx, x, y, w, h, 10);
+    chamfer(ctx, x, y, w, h, 14);
     ctx.clip();
 
     ctx.fillStyle = st.isLight ? '#f5f3ff' : st.top1;
     ctx.fillRect(x, y, w, h);
+
+    // 极轻 16px 制图网格底纹（增强工业平面质感而不影响读数）
+    ctx.strokeStyle = st.isLight ? 'rgba(109,40,217,0.08)' : 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    for (let gx = x + 16; gx < x + w; gx += 16) {
+        ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); ctx.stroke();
+    }
+    for (let gy = y + 16; gy < y + h; gy += 16) {
+        ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke();
+    }
+    // 右上切角亮黄/紫高亮斜边
+    ctx.fillStyle = st.isLight ? '#7c3aed' : '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(x + w - 18, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + 18);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
 
-    // 纯色外边框
-    rr(ctx, x, y, w, h, 10);
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = st.isLight ? '#a855f7' : st.border;
+    // 锐利斜切外边框
+    chamfer(ctx, x, y, w, h, 14);
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = st.isLight ? '#6d28d9' : '#071c3e';
     ctx.stroke();
 
     // 左侧封面：直接占满整格高度（正方形）
@@ -2674,11 +2690,14 @@ function drawCourseCard(ctx, x, y, w, h, course, rankIndex) {
     ctx.fillStyle = st.isLight ? '#a855f7' : 'rgba(255,255,255,0.88)';
     ctx.fillRect(rx, y + 34, rw, 2);
 
-    // 2) 大号略微倾斜 Barlow 达成率
+    // 2) 大号略微倾斜成绩展示（同济五级制直接显示「优 · 5.0」「良 · 4.0」，不伪造小数百分比）
     ctx.save();
     ctx.translate(rx, y + 60);
-    ctx.transform(1, 0, -0.09, 1, 0, 0);
-    ctx.font = `800 34px ${NUM_FONT}`;
+    ctx.transform(1, 0, -0.07, 1, 0, 0);
+    const isGradeText = /[\u4e00-\u9fa5]/.test(course.scoreFormatted || '');
+    ctx.font = isGradeText
+        ? `900 31px "Barlow","Microsoft YaHei","PingFang SC",sans-serif`
+        : `800 34px ${NUM_FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = st.text;
@@ -2828,71 +2847,60 @@ function drawDividerBand(ctx, y, h, activeTerm, dividerImage, theme, dividerChar
         return;
     }
 
-    // 街机海报风平面设计分割条（斜切动感色带 + 印刷波点 + 贴纸风 BEST 10 徽章 + 八键同心微型图腾）
+    // 新包豪斯建筑分割条（硬朗斜切框 + 工业黄蓝警戒斜纹 + 蓝图横栏）
     const padX = 48;
     const midY = y + h / 2;
     const bandW = CANVAS_W - padX * 2;
     const bandH = 58;
     const bandY = midY - bandH / 2;
 
-    // 外投影
+    // 硬朗偏移投影
     ctx.save();
-    ctx.shadowColor = 'rgba(88,28,135,0.16)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 4;
-    rr(ctx, padX, bandY, bandW, bandH, 18);
-    ctx.fillStyle = theme.isDark ? '#1e1b4b' : '#ffffff';
+    chamfer(ctx, padX + 5, bandY + 5, bandW, bandH, 14);
+    ctx.fillStyle = theme.isDark ? 'rgba(56,189,248,0.28)' : '#071c3e';
     ctx.fill();
     ctx.restore();
 
     // 裁剪内部海报底纹
     ctx.save();
-    rr(ctx, padX, bandY, bandW, bandH, 18);
+    chamfer(ctx, padX, bandY, bandW, bandH, 14);
     ctx.clip();
 
     const washG = ctx.createLinearGradient(padX, bandY, padX + bandW, bandY);
     if (theme.isDark) {
-        washG.addColorStop(0.0, 'rgba(236,72,153,0.28)');
-        washG.addColorStop(0.5, 'rgba(30,27,75,0.88)');
-        washG.addColorStop(1.0, 'rgba(56,189,248,0.28)');
+        washG.addColorStop(0.0, '#071c3e');
+        washG.addColorStop(0.5, '#0c2348');
+        washG.addColorStop(1.0, '#071c3e');
     } else {
-        washG.addColorStop(0.0, '#ffe4f0');
-        washG.addColorStop(0.32, '#ffffff');
-        washG.addColorStop(0.68, '#ffffff');
+        washG.addColorStop(0.0, '#dbeafe');
+        washG.addColorStop(0.28, '#ffffff');
+        washG.addColorStop(0.72, '#ffffff');
         washG.addColorStop(1.0, '#e0f2fe');
     }
     ctx.fillStyle = washG;
     ctx.fillRect(padX, bandY, bandW, bandH);
 
-    // 左侧斜切撞色速度条（纯平面张力）
+    // 左右包豪斯工业黄/深蓝斜切警戒条纹
     ctx.save();
-    ctx.globalAlpha = theme.isDark ? 0.42 : 0.72;
-    for (const [ox, sw, col] of [
-        [-18, 42, theme.divGrad[0]],
-        [34, 16, '#fde047'],
-        [58, 8, theme.divGrad[1]],
-        [242, 10, '#f9a8d4'],
-    ]) {
-        ctx.fillStyle = col;
+    ctx.globalAlpha = theme.isDark ? 0.65 : 0.88;
+    for (let i = 0; i < 4; i++) {
+        const ox = -14 + i * 18;
+        ctx.fillStyle = i % 2 === 0 ? '#071c3e' : '#facc15';
         ctx.beginPath();
         ctx.moveTo(padX + ox + 16, bandY);
-        ctx.lineTo(padX + ox + sw + 16, bandY);
-        ctx.lineTo(padX + ox + sw, bandY + bandH);
+        ctx.lineTo(padX + ox + 26, bandY);
+        ctx.lineTo(padX + ox + 10, bandY + bandH);
         ctx.lineTo(padX + ox, bandY + bandH);
         ctx.closePath();
         ctx.fill();
     }
-    // 右侧反向斜切色带
-    for (const [ox, sw, col] of [
-        [bandW - 26, 44, theme.divGrad[2]],
-        [bandW - 52, 14, '#7dd3fc'],
-        [bandW - 72, 7, '#f472b6'],
-    ]) {
-        ctx.fillStyle = col;
+    for (let i = 0; i < 4; i++) {
+        const ox = bandW - 58 + i * 18;
+        ctx.fillStyle = i % 2 === 0 ? '#0052a5' : '#ef4444';
         ctx.beginPath();
         ctx.moveTo(padX + ox, bandY);
-        ctx.lineTo(padX + ox + sw, bandY);
-        ctx.lineTo(padX + ox + sw - 16, bandY + bandH);
+        ctx.lineTo(padX + ox + 10, bandY);
+        ctx.lineTo(padX + ox - 6, bandY + bandH);
         ctx.lineTo(padX + ox - 16, bandY + bandH);
         ctx.closePath();
         ctx.fill();
@@ -2916,55 +2924,56 @@ function drawDividerBand(ctx, y, h, activeTerm, dividerImage, theme, dividerChar
     }
     ctx.restore();
 
-    // 底部极细全宽彩虹压边条
+    // 底部包豪斯同济蓝→电青→信号黄→朱红压边条
     const edgeG = ctx.createLinearGradient(padX, 0, padX + bandW, 0);
-    edgeG.addColorStop(0.0, '#fb7185');
-    edgeG.addColorStop(0.25, '#fde047');
-    edgeG.addColorStop(0.5, '#4ade80');
-    edgeG.addColorStop(0.75, '#38bdf8');
-    edgeG.addColorStop(1.0, '#c084fc');
+    edgeG.addColorStop(0.00, '#0052a5');
+    edgeG.addColorStop(0.45, '#06b6d4');
+    edgeG.addColorStop(0.75, '#facc15');
+    edgeG.addColorStop(1.00, '#ef4444');
     ctx.fillStyle = edgeG;
-    ctx.fillRect(padX, bandY + bandH - 4, bandW, 4);
+    ctx.fillRect(padX, bandY + bandH - 5, bandW, 5);
 
     ctx.restore();
 
-    // 外描边（白+淡紫双线海报框）
-    rr(ctx, padX, bandY, bandW, bandH, 18);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = theme.isDark ? 'rgba(196,181,253,0.45)' : '#ffffff';
+    // 外描边（同济蓝图双线框）
+    rr(ctx, padX, bandY, bandW, bandH, 12);
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = theme.isDark ? 'rgba(56,189,248,0.55)' : '#0052a5';
     ctx.stroke();
 
-    // 左侧：贴纸风倾斜 BEST 10 徽章胶囊
-    const badgeX = padX + 54;
+    // 左侧：包豪斯斜切 BEST 10 徽章 + 信号黄竖条
+    const badgeX = padX + 46;
     const badgeY = midY - 19;
-    const badgeW = 132;
+    const badgeW = 142;
     const badgeH = 38;
     ctx.save();
-    rr(ctx, badgeX, badgeY, badgeW, badgeH, 11);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(badgeX - 10, badgeY + 4, 6, badgeH - 8);
+    rr(ctx, badgeX, badgeY, badgeW, badgeH, 6);
     const bGrad = ctx.createLinearGradient(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH);
-    bGrad.addColorStop(0, theme.divGrad[0]);
-    bGrad.addColorStop(0.55, theme.divGrad[1]);
-    bGrad.addColorStop(1, theme.divGrad[2]);
+    bGrad.addColorStop(0, '#071c3e');
+    bGrad.addColorStop(0.55, '#0052a5');
+    bGrad.addColorStop(1, '#0284c7');
     ctx.fillStyle = bGrad;
     ctx.fill();
-    ctx.lineWidth = 2.6;
-    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#38bdf8';
     ctx.stroke();
     ctx.font = 'italic 900 22px "Barlow","Segoe UI",sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('BEST 10', badgeX + badgeW / 2, midY + 1);
+    ctx.fillText('BEST 40', badgeX + badgeW / 2, midY + 1);
     ctx.restore();
 
-    ctx.font = '800 17px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.font = '800 16px "Barlow","Segoe UI","Microsoft YaHei",sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = theme.isDark ? '#e2e8f0' : '#334155';
-    ctx.fillText('当期精选', badgeX + badgeW + 18, midY + 1);
+    ctx.fillStyle = theme.isDark ? '#bae6fd' : '#003b73';
+    ctx.fillText('全学期精选 // ALL TERMS', badgeX + badgeW + 16, midY + 1);
 
-    // 右侧：高对比学期胶囊
-    const termText = activeTerm || '当期学期';
+    // 右侧：高对比入选门数胶囊
+    const termText = activeTerm || 'ALL TERMS';
     ctx.font = '800 16px "Segoe UI","Microsoft YaHei",sans-serif';
     const pillW = Math.max(216, ctx.measureText(termText).width + 48);
     const pillH = 36;
@@ -3064,62 +3073,41 @@ export function renderB50Canvas(canvas, data, options = {}, images = {}) {
     const cardW = (CANVAS_W - padX * 2 - gapX * (cols - 1)) / cols;
     const cardH = 148;
 
-    // B35 细精致分区角标（仿 EasyMai section-title 渐变竖条风格）
-    const b35Top = afterHeader + 38;
-    ctx.save();
-    const barG = ctx.createLinearGradient(padX, afterHeader + 10, padX, afterHeader + 28);
-    barG.addColorStop(0, '#ec4899');
-    barG.addColorStop(1, '#6366f1');
-    rr(ctx, padX, afterHeader + 9, 6, 20, 3);
-    ctx.fillStyle = barG;
-    ctx.fill();
-    ctx.font = '900 16px "Segoe UI","Microsoft YaHei",sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = theme.isDark ? '#e0e7ff' : '#312e81';
-    ctx.fillText(`BEST 30  ·  往期精选`, padX + 16, afterHeader + 19);
-    const lineG = ctx.createLinearGradient(padX + 200, 0, CANVAS_W - padX, 0);
-    lineG.addColorStop(0, 'rgba(99,102,241,0.45)');
-    lineG.addColorStop(1, 'rgba(255,255,255,0.0)');
-    ctx.fillStyle = lineG;
-    ctx.fillRect(padX + 200, afterHeader + 18, CANVAS_W - padX * 2 - 200, 2);
-    ctx.restore();
+    // 直接将原 B10 包豪斯设计横栏升级为 BEST 40 顶部主横栏（取消中间 B10 分割，全学期 40 门连续排布）
+    const divY = afterHeader + 14;
+    const divH = 68;
+    drawDividerBand(
+        ctx,
+        divY,
+        divH,
+        `SELECTED ${data.b35.length} / 40`,
+        images.divider,
+        theme,
+        null
+    );
 
-    for (let i = 0; i < 30; i++) {
+    const b40Top = divY + divH + 16;
+    for (let i = 0; i < 40; i++) {
         const col = i % cols;
         const row = Math.floor(i / cols);
         const cx = padX + col * (cardW + gapX);
-        const cy = b35Top + row * (cardH + gapY);
+        const cy = b40Top + row * (cardH + gapY);
         if (data.b35[i]) drawCourseCard(ctx, cx, cy, cardW, cardH, data.b35[i], i + 1);
-        else drawEmptyCard(ctx, cx, cy, cardW, cardH);
-    }
-
-    const divY = b35Top + 6 * (cardH + gapY) + 18;
-    const divH = 74;
-    drawDividerBand(ctx, divY, divH, data.activeTerm, images.divider, theme, images.dividerChara);
-
-    const b15Top = divY + divH + 18;
-    for (let i = 0; i < 10; i++) {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        const cx = padX + col * (cardW + gapX);
-        const cy = b15Top + row * (cardH + gapY);
-        if (data.b15[i]) drawCourseCard(ctx, cx, cy, cardW, cardH, data.b15[i], i + 1);
         else drawEmptyCard(ctx, cx, cy, cardW, cardH);
     }
 
     const footH = 66;
     const footY = CANVAS_H - footH;
     ctx.save();
-    ctx.fillStyle = 'rgba(24,24,34,0.92)';
+    ctx.fillStyle = 'rgba(7,28,62,0.95)';
     ctx.fillRect(0, footY, CANVAS_W, footH);
     const footLine = ctx.createLinearGradient(0, footY, CANVAS_W, footY);
-    footLine.addColorStop(0, '#ec4899');
-    footLine.addColorStop(0.5, '#a855f7');
+    footLine.addColorStop(0, '#0052a5');
+    footLine.addColorStop(0.5, '#f43f5e');
     footLine.addColorStop(1, '#38bdf8');
     ctx.fillStyle = footLine;
     ctx.fillRect(0, footY, CANVAS_W, 4);
-    ctx.font = '900 24px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.font = '900 24px "Barlow","Segoe UI","Microsoft YaHei",sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f8fafc';

@@ -237,11 +237,11 @@ export default function B50Page() {
 
     return (
         <div className={`min-h-screen flex flex-col transition-colors ${
-            dark ? 'bg-[#14141a] text-slate-100' : 'bg-gradient-to-br from-[#fdf2f8] via-[#f5f7ff] to-[#f0f9ff] text-slate-800'
+            dark ? 'tju-blueprint-dark text-slate-100' : 'tju-blueprint-light text-slate-800'
         }`}>
-            {/* 顶部栏 */}
+            {/* 顶部栏（TJU 包豪斯蓝图风） */}
             <header className={`h-14 px-3 flex items-center justify-between border-b backdrop-blur-md ${
-                dark ? 'bg-[#1a1a22]/90 border-[#262733]' : 'bg-white/85 border-slate-200/80 shadow-sm shadow-slate-200/40'
+                dark ? 'bg-[#09162b]/90 border-sky-500/20' : 'bg-white/88 border-sky-200/80 shadow-sm'
             }`}>
                 <Link
                     href="/"
@@ -268,37 +268,50 @@ export default function B50Page() {
             <div className="flex-1 max-w-[1620px] w-full mx-auto p-4 md:p-5 grid grid-cols-1 xl:grid-cols-[340px_1fr] gap-5 items-start">
                 {/* 左侧精简导出面板 */}
                 <aside className={`xl:sticky xl:top-4 rounded-2xl border p-5 space-y-4 ${
-                    dark ? 'bg-[#20212b] border-[#2e3040] shadow-xl' : 'bg-white/90 backdrop-blur border-slate-200/80 shadow-lg shadow-slate-200/70'
+                    dark ? 'bg-[#0c1a33]/92 border-sky-500/25 shadow-2xl shadow-black/40' : 'bg-white/92 backdrop-blur border-sky-200/90 shadow-lg shadow-sky-900/5'
                 }`}>
-                    <div>
-                        <h1 className="text-lg font-black tracking-tight">TJU · ACADEMIC B40</h1>
-                        <p className={`text-xs mt-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{status}</p>
+                    <div className="flex items-start justify-between gap-2">
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <span className="w-1.5 h-5 rounded-sm bg-amber-400" />
+                                <h1 className="text-lg font-black tracking-tight">TJU · ACADEMIC B40</h1>
+                            </div>
+                            <p className={`text-xs mt-1 ${dark ? 'text-sky-200/70' : 'text-slate-500'}`}>{status}</p>
+                        </div>
+                        <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                            dark ? 'bg-sky-500/10 border-sky-400/30 text-sky-300' : 'bg-sky-50 border-sky-200 text-sky-700'
+                        }`}>
+                            EST.1907
+                        </span>
                     </div>
 
                     {b50Data && (
                         <div className="space-y-2.5">
-                            <div className="rounded-xl bg-gradient-to-r from-[#454aa8] via-[#6d5ce7] to-[#ec4899] text-white px-4 py-3 flex items-center justify-between shadow">
-                                <div>
-                                    <div className="text-[11px] opacity-90 font-semibold">TJU RATING · {b50Data.dan.label}</div>
+                            <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#071c3e] via-[#0052a5] to-[#0284c7] text-white px-4 py-3.5 flex items-center justify-between shadow-lg border border-sky-400/30">
+                                <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-amber-400" />
+                                <div className="pl-1.5">
+                                    <div className="text-[11px] text-sky-200 font-bold tracking-wider">TJU RATING · {b50Data.dan.label}</div>
                                     <div className="text-3xl font-black font-mono leading-tight">{b50Data.totalRating}</div>
                                 </div>
-                                <div className="text-right text-xs opacity-90 font-semibold">
-                                    <div>GPA {Number(b50Data.gpa || 0).toFixed(2)}</div>
+                                <div className="text-right text-xs text-sky-100 font-semibold">
+                                    <div className="font-mono font-bold">GPA {Number(b50Data.gpa || 0).toFixed(2)}</div>
                                     <div>{b50Data.totalCredit} 学分</div>
                                 </div>
                             </div>
                             <div className="grid grid-cols-2 gap-2.5 text-center">
-                                <div className={`rounded-xl border p-2.5 ${dark ? 'bg-[#1a1b24] border-[#2e3040]' : 'bg-purple-50 border-purple-100'}`}>
-                                    <div className={`text-[11px] font-semibold ${dark ? 'text-indigo-300' : 'text-purple-600'}`}>
-                                        往期 B30 ({b50Data.b35.length}/30)
+                                <div className={`rounded-xl border p-2.5 ${dark ? 'bg-[#081326] border-sky-500/20' : 'bg-sky-50/80 border-sky-200/80'}`}>
+                                    <div className={`text-[11px] font-bold ${dark ? 'text-sky-300' : 'text-[#0052a5]'}`}>
+                                        入选 BEST 40
                                     </div>
-                                    <div className="text-lg font-black font-mono">{b50Data.b35Rating}</div>
+                                    <div className="text-lg font-black font-mono">{b50Data.b35.length} / 40</div>
                                 </div>
-                                <div className={`rounded-xl border p-2.5 ${dark ? 'bg-[#1a1b24] border-[#2e3040]' : 'bg-sky-50 border-sky-100'}`}>
-                                    <div className={`text-[11px] font-semibold ${dark ? 'text-sky-300' : 'text-sky-600'}`}>
-                                        当期 B10 ({b50Data.b15.length}/10)
+                                <div className={`rounded-xl border p-2.5 ${dark ? 'bg-[#081326] border-sky-500/20' : 'bg-cyan-50/80 border-cyan-200/80'}`}>
+                                    <div className={`text-[11px] font-bold ${dark ? 'text-cyan-300' : 'text-cyan-700'}`}>
+                                        平均单科 Rating
                                     </div>
-                                    <div className="text-lg font-black font-mono">{b50Data.b15Rating}</div>
+                                    <div className="text-lg font-black font-mono">
+                                        {b50Data.b35.length ? Math.round(b50Data.totalRating / b50Data.b35.length) : 0}
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -308,40 +321,22 @@ export default function B50Page() {
                         <button
                             onClick={handleDownload}
                             disabled={!b50Data}
-                            className="flex-1 rounded-xl bg-gradient-to-r from-[#4046a8] via-[#5c5ad4] to-[#7c3aed] text-white font-bold py-2.5 shadow hover:brightness-110 disabled:opacity-40"
+                            className="flex-1 rounded-xl bg-gradient-to-r from-[#0052a5] via-[#0284c7] to-[#06b6d4] text-white font-bold py-2.5 shadow-md shadow-sky-900/30 hover:brightness-110 transition disabled:opacity-40"
                         >
                             导出高清 PNG
                         </button>
                         <label className={`cursor-pointer rounded-xl px-3 py-2.5 text-sm font-semibold border ${
-                            dark ? 'bg-[#2a2b36] border-[#3a3c4f] text-slate-200 hover:bg-[#323446]' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                            dark ? 'bg-[#102342] border-sky-500/30 text-sky-100 hover:bg-[#163059]' : 'bg-sky-50 border-sky-200 text-sky-900 hover:bg-sky-100'
                         }`}>
                             导入 JSON
                             <input type="file" accept=".json" onChange={handleImportJson} className="hidden" />
                         </label>
                     </div>
-
-                    {b50Data?.allTerms?.length > 0 && (
-                        <div className="space-y-1.5">
-                            <label className={`text-xs font-bold flex items-center gap-1.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
-                                <span className="w-1 h-3 rounded bg-indigo-400" />
-                                当期 B10 学期
-                            </label>
-                            <select
-                                value={activeTerm}
-                                onChange={e => setActiveTerm(e.target.value)}
-                                className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${
-                                    dark ? 'bg-[#2a2b36] border-[#37394a] text-white' : 'bg-slate-50 border-slate-200'
-                                }`}
-                            >
-                                {b50Data.allTerms.map(t => <option key={t} value={t}>{t}</option>)}
-                            </select>
-                        </div>
-                    )}
                 </aside>
 
                 {/* 右侧画布预览 */}
                 <main className={`rounded-2xl border p-3 md:p-4 flex flex-col items-center ${
-                    dark ? 'bg-[#1a1b24] border-[#2e3040] shadow-xl' : 'bg-white/90 backdrop-blur border-slate-200/80 shadow-lg shadow-slate-200/70'
+                    dark ? 'bg-[#0b182e]/90 border-sky-500/25 shadow-2xl' : 'bg-white/92 backdrop-blur border-sky-200/90 shadow-lg shadow-sky-900/5'
                 }`}>
                     <canvas
                         ref={canvasRef}
