@@ -1,6 +1,10 @@
 'use client';
 
-// 几何平面纯色版：舞萌 DX 选曲卡片 5 档难度配色（零渐变、高对比纯色块 + 墨黑硬边）
+// 跨端（含安卓/鸿蒙 WebView）零发黑的 8 向外描边，彻底规避 WebkitTextStroke 吞噬字形填充的兼容问题
+const makeOutlineShadow = (strokeColor = '#0f172a', dropColor = '#0f172a', r = 1.6) =>
+    `${-r}px ${-r}px 0 ${strokeColor}, ${r}px ${-r}px 0 ${strokeColor}, ${-r}px ${r}px 0 ${strokeColor}, ${r}px ${r}px 0 ${strokeColor}, 0 ${-r}px 0 ${strokeColor}, 0 ${r}px 0 ${strokeColor}, ${-r}px 0 0 ${strokeColor}, ${r}px 0 0 ${strokeColor}, 2px 2.5px 0 ${dropColor}`;
+
+// 几何平面纯色版：舞萌 DX 选曲卡片 5 档难度配色（零渐变、高对比纯色块）
 const MAIMAI_TIER_THEME = {
     REMASTER: {
         label: 'Re:MASTER',
@@ -10,13 +14,10 @@ const MAIMAI_TIER_THEME = {
         subText: 'text-slate-600',
         footerLabelStyle: {
             color: '#ffffff',
-            WebkitTextStroke: '1.8px #0f172a',
-            paintOrder: 'stroke fill',
-            textShadow: '2px 2px 0 #7e22ce',
+            textShadow: makeOutlineShadow('#581c87', '#7e22ce', 1.6),
         },
         cornerBg: '#ffffff',
-        lvStroke: '#0f172a',
-        lvFill: '#ffffff',
+        lvAccent: '#7e22ce',
         isLightPanel: true,
     },
     MASTER: {
@@ -27,13 +28,10 @@ const MAIMAI_TIER_THEME = {
         subText: 'text-slate-300',
         footerLabelStyle: {
             color: '#ffffff',
-            WebkitTextStroke: '1.6px #0f172a',
-            paintOrder: 'stroke fill',
-            textShadow: '2px 2px 0 #0f172a',
+            textShadow: makeOutlineShadow('#0f172a', '#0f172a', 1.6),
         },
         cornerBg: '#ede9fe',
-        lvStroke: '#0f172a',
-        lvFill: '#ffffff',
+        lvAccent: '#5b21b6',
         isLightPanel: false,
     },
     EXPERT: {
@@ -44,13 +42,10 @@ const MAIMAI_TIER_THEME = {
         subText: 'text-rose-200',
         footerLabelStyle: {
             color: '#ffffff',
-            WebkitTextStroke: '1.6px #0f172a',
-            paintOrder: 'stroke fill',
-            textShadow: '2px 2px 0 #0f172a',
+            textShadow: makeOutlineShadow('#0f172a', '#0f172a', 1.6),
         },
         cornerBg: '#ffe4e6',
-        lvStroke: '#0f172a',
-        lvFill: '#ffffff',
+        lvAccent: '#be123c',
         isLightPanel: false,
     },
     ADVANCED: {
@@ -61,13 +56,10 @@ const MAIMAI_TIER_THEME = {
         subText: 'text-slate-600',
         footerLabelStyle: {
             color: '#ffffff',
-            WebkitTextStroke: '1.8px #0f172a',
-            paintOrder: 'stroke fill',
-            textShadow: '2px 2px 0 #0f172a',
+            textShadow: makeOutlineShadow('#0f172a', '#0f172a', 1.6),
         },
         cornerBg: '#fef9c3',
-        lvStroke: '#0f172a',
-        lvFill: '#ffffff',
+        lvAccent: '#b45309',
         isLightPanel: true,
     },
     BASIC: {
@@ -78,13 +70,10 @@ const MAIMAI_TIER_THEME = {
         subText: 'text-slate-600',
         footerLabelStyle: {
             color: '#ffffff',
-            WebkitTextStroke: '1.8px #0f172a',
-            paintOrder: 'stroke fill',
-            textShadow: '2px 2px 0 #0f172a',
+            textShadow: makeOutlineShadow('#0f172a', '#0f172a', 1.6),
         },
         cornerBg: '#dcfce7',
-        lvStroke: '#0f172a',
-        lvFill: '#ffffff',
+        lvAccent: '#15803d',
         isLightPanel: true,
     },
 };
@@ -337,25 +326,19 @@ export default function CourseDetailTabCard({
                     >
                         <span
                             className="text-[11px] font-black tracking-wider leading-none mr-1"
-                            style={{
-                                color: theme.lvFill,
-                                WebkitTextStroke: `2.4px ${theme.lvStroke}`,
-                                paintOrder: 'stroke fill',
-                            }}
+                            style={{ color: theme.lvAccent }}
                         >
                             LV
                         </span>
                         <span
-                            className="font-black italic leading-[0.86] tracking-tighter"
+                            className="font-black italic leading-[0.88] tracking-tighter text-slate-900"
                             style={{
                                 fontFamily: '"Barlow", system-ui, -apple-system, sans-serif',
-                                color: theme.lvFill,
-                                WebkitTextStroke: `3.6px ${theme.lvStroke}`,
-                                paintOrder: 'stroke fill',
+                                textShadow: '1.5px 1.5px 0 rgba(255,255,255,0.9)',
                             }}
                         >
                             <span className="text-[31px] sm:text-[34px]">{intPart}</span>
-                            <span className="text-[18px] sm:text-[20px]">.{decPart}</span>
+                            <span className="text-[19px] sm:text-[21px]">.{decPart}</span>
                         </span>
                     </div>
                 </div>

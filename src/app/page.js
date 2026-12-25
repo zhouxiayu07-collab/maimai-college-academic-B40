@@ -508,18 +508,20 @@ export default function HomeTimetableHubPage() {
     }
 
     return (
-        <div className="min-h-[100dvh] w-full b40-sky-bg text-slate-800 flex justify-center">
+        <div className="relative h-[100dvh] overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-visible w-full text-slate-800 flex justify-center">
+            {/* 固定静态底板：彻底杜绝安卓上下拖动时背景跟着晃动重绘 */}
+            <div className="fixed inset-0 -z-10 pointer-events-none b40-sky-bg" />
             <div
-                className={`w-full min-h-[100dvh] flex flex-col relative ${
+                className={`w-full h-full lg:h-auto lg:min-h-screen flex flex-col relative ${
                     nativeApp
                         ? 'max-w-[440px] pb-[env(safe-area-inset-bottom)]'
                         : 'max-w-[460px] lg:max-w-[1160px] lg:px-5 lg:pb-6'
                 }`}
             >
-                {/* 1. 现代平面纯色顶栏（自动兼容安卓全面屏安全区，与 #1e293b 状态栏无缝融合） */}
+                {/* 1. 现代平面纯色顶栏（移动端固定锁死在滚动区之外，上下拖动绝不位移） */}
                 <header
-                    className={`bg-[#1e293b] text-white border-b-2 border-[#10b981] shrink-0 sticky top-0 z-30 pt-[env(safe-area-inset-top)] ${
-                        nativeApp ? '' : 'lg:mt-3 lg:rounded-lg lg:border-b-0 lg:shadow-sm lg:pt-0'
+                    className={`bg-[#1e293b] text-white border-b-2 border-[#10b981] shrink-0 z-30 pt-[env(safe-area-inset-top)] ${
+                        nativeApp ? '' : 'lg:sticky lg:top-0 lg:mt-3 lg:rounded-lg lg:border-b-0 lg:shadow-sm lg:pt-0'
                     }`}
                 >
                     <div className="h-11 lg:h-13 px-2.5 lg:px-5 flex items-center justify-between">
@@ -563,8 +565,8 @@ export default function HomeTimetableHubPage() {
                     </div>
                 </header>
 
-                {/* 主体双端布局（桌面端双栏以右栏自然高度为基准，左右顶底严格 0px 平齐） */}
-                <div className={`flex-1 flex flex-col ${nativeApp ? '' : 'lg:flex-none lg:grid lg:grid-cols-[356px_minmax(0,1fr)] lg:gap-4 lg:items-stretch lg:pt-4'}`}>
+                {/* 主体双端布局（移动端内嵌独立滚动容器 + overscroll-y-none 杜绝整页抖动；桌面端双栏 0px 平齐） */}
+                <div className={`flex-1 min-h-0 overflow-y-auto overscroll-y-none lg:overflow-visible flex flex-col ${nativeApp ? '' : 'lg:flex-none lg:grid lg:grid-cols-[356px_minmax(0,1fr)] lg:gap-4 lg:items-stretch lg:pt-4'}`}>
                     {/* 左栏 / 移动端顶部：手机端极度紧凑单屏直达，桌面端与右栏顶底平齐 */}
                     <aside className={`shrink-0 ${nativeApp ? '' : 'lg:flex lg:flex-col lg:space-y-3 lg:min-h-0'}`}>
                         {/* 2. 玩家名牌条 */}

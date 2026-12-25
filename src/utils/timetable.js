@@ -18,31 +18,33 @@ export const TIER_COLORS = {
     BASIC: '#16a34a',
 };
 
-// 上理工标准作息表（第 1~12 节起止时间）
+// 上理工最新标准作息表（40分钟一小节，两小课间 5 分钟，大课间 20 分钟；上午 1~5 节、下午 6~10 节、晚上 11~13 节）
 const SECTION_START = {
-    1: '08:00', 2: '08:50', 3: '09:55', 4: '10:45',
-    5: '13:30', 6: '14:20', 7: '15:25', 8: '16:15',
-    9: '18:00', 10: '18:50', 11: '19:40', 12: '20:30',
+    1: '08:00', 2: '08:45', 3: '09:45', 4: '10:30', 5: '11:15',
+    6: '13:30', 7: '14:15', 8: '15:15', 9: '16:00', 10: '16:45',
+    11: '18:00', 12: '18:45', 13: '19:30',
 };
 const SECTION_END = {
-    1: '08:45', 2: '09:35', 3: '10:40', 4: '11:30',
-    5: '14:15', 6: '15:05', 7: '16:10', 8: '17:00',
-    9: '18:45', 10: '19:35', 11: '20:25', 12: '21:15',
+    1: '08:40', 2: '09:25', 3: '10:25', 4: '11:10', 5: '11:55',
+    6: '14:10', 7: '14:55', 8: '15:55', 9: '16:40', 10: '17:25',
+    11: '18:40', 12: '19:25', 13: '20:10',
 };
 
-export function slotsToTimeRange(slotsStr) {
+export function slotsToTimeRange(slotsStr, sectionTimes = null) {
+    const getStart = (n) => (sectionTimes && sectionTimes[n]?.start) || SECTION_START[n] || '08:00';
+    const getEnd = (n) => (sectionTimes && sectionTimes[n]?.end) || SECTION_END[n] || '09:25';
     const m = String(slotsStr || '').match(/(\d+)\s*[-~至]\s*(\d+)/);
     if (m) {
         const s = Number(m[1]);
         const e = Number(m[2]);
-        return `${SECTION_START[s] || '08:00'}-${SECTION_END[e] || '09:35'}`;
+        return `${getStart(s)}-${getEnd(e)}`;
     }
     const single = String(slotsStr || '').match(/(\d+)/);
     if (single) {
         const n = Number(single[1]);
-        return `${SECTION_START[n] || '08:00'}-${SECTION_END[n] || '08:45'}`;
+        return `${getStart(n)}-${getEnd(n)}`;
     }
-    return '08:00-09:35';
+    return '08:00-09:25';
 }
 
 export function matchesWeek(weeksStr, weekNum) {
@@ -928,7 +930,7 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
                 const { constant, diffMul, meta } = calcConstant(cObj);
                 const tier = getTierByMultiplier(diffMul);
                 const color = TIER_COLORS[tier] || '#7c3aed';
-                const time = slotsToTimeRange(it.slots);
+                const time = slotsToTimeRange(it.slots, report?.timetable?.sectionTimes || null);
 
                 // 一网畅学作业/测验课题曲判定（支持按作业布置日期与截止日期精准映射到对应教学周）
                 const tron = matchTron(it.courseName);

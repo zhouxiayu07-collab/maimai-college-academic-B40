@@ -226,7 +226,24 @@ export async function fetchTimetable(cookieJar, xnm = '', xqm = '') {
             if (!text.trimStart().startsWith('{')) return null;
             const json = JSON.parse(text);
             const kbList = Array.isArray(json?.kbList) ? json.kbList : [];
-            return kbList.length ? { xnm: year, xqm: sem, kbList } : null;
+            const sectionTimes = extractSectionTimesFromKbJson(json);
+            return kbList.length ? { xnm: year, xqm: sem, kbList, sectionTimes } : null;
+        };
+
+        const extractSectionTimesFromKbJson = (json) => {
+            const map = {};
+            const candidates = [json?.jcList, json?.jcsjList, json?.sjdList, json?.jcxxList].filter(Array.isArray);
+            for (const arr of candidates) {
+                for (const row of arr) {
+                    const idx = Number(row.jc || row.jcdm || row.xh || row.jcmc?.match?.(/\d+/)?.[0]);
+                    const s = String(row.qssj || row.kssj || row.start || '').match(/(\d{1,2}:\d{2})/)?.[1];
+                    const e = String(row.jssj || row.end || '').match(/(\d{1,2}:\d{2})/)?.[1];
+                    if (idx >= 1 && idx <= 15 && s && e) {
+                        map[idx] = { start: s.padStart(5, '0'), end: e.padStart(5, '0') };
+                    }
+                }
+            }
+            return Object.keys(map).length >= 6 ? map : null;
         };
 
         let result = await queryTerm(term.xnm, term.xqm);
@@ -238,6 +255,30 @@ export async function fetchTimetable(cookieJar, xnm = '', xqm = '') {
             result = await queryTerm(prev.xnm, prev.xqm);
         }
         if (!result) return null;
+
+        // 额外尝试从教务节次时间接口抓取最新作息表（失败则优雅回退到本地 40 分钟上理作息表）
+        let sectionTimes = result.sectionTimes || null;
+        if (!sectionTimes) {
+            try {
+                const jcRes = await f('https://jwgl.usst.edu.cn/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151', {
+                    method: 'GET',
+                    headers: { 'User-Agent': apiConfig.edge_user_agent, 'Referer': INDEX_URL },
+                    cache: 'no-cache',
+                    signal: AbortSignal.timeout(8000),
+                });
+                const html = await jcRes.text();
+                const parsed = {};
+                const re = /(?:第?\s*(\d{1,2})\s*节|<td[^>]*>\s*(\d{1,2})\s*<\/td>)[\s\S]{0,120}?(\d{1,2}:\d{2})\s*[-~—]\s*(\d{1,2}:\d{2})/gi;
+                let mm;
+                while ((mm = re.exec(html)) !== null) {
+                    const n = Number(mm[1] || mm[2]);
+                    if (n >= 1 && n <= 15 && !parsed[n]) {
+                        parsed[n] = { start: mm[3].padStart(5, '0'), end: mm[4].padStart(5, '0') };
+                    }
+                }
+                if (Object.keys(parsed).length >= 6) sectionTimes = parsed;
+            } catch {}
+        }
 
         const items = result.kbList.map((item, idx) => ({
             id: `kb_${item.kch_id || item.kch || idx}_${item.xqj || ''}_${item.jcs || ''}_${idx}`,
@@ -256,6 +297,7 @@ export async function fetchTimetable(cookieJar, xnm = '', xqm = '') {
             fetchedAt: new Date().toISOString(),
             xnm: result.xnm,
             xqm: result.xqm,
+            sectionTimes,
             items,
         } : null;
     } catch {

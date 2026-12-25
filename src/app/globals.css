@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 禁止安卓 WebView 整页橡皮筋回弹拖动导致背景与顶栏晃动 */
+html, body {
+    overscroll-behavior: none;
+}
+
 /* 极简纯色滚动条 */
 * {
     scrollbar-width: thin;
@@ -37,7 +42,6 @@ textarea::placeholder {
         linear-gradient(135deg, rgba(56, 189, 248, 0.26) 0 13%, rgba(79, 70, 229, 0.18) 13% 16.5%, transparent 16.5% 18.2%, rgba(56, 189, 248, 0.14) 18.2% 19.6%, transparent 19.6% 100%),
         linear-gradient(315deg, rgba(16, 185, 129, 0.24) 0 13%, rgba(250, 204, 21, 0.30) 13% 16.5%, transparent 16.5% 18.2%, rgba(16, 185, 129, 0.14) 18.2% 19.6%, transparent 19.6% 100%);
     background-size: 28px 28px, 28px 28px, 100% 100%, 100% 100%;
-    background-attachment: fixed;
 }
 .b40-dots {
     /* 纯色网格底板已由 b40-sky-bg 提供 */
@@ -82,11 +86,14 @@ textarea::placeholder {
     clip-path: polygon(8px 0, 100% 0, 100% 100%, 8px 100%, 0 50%);
 }
 
-/* 课表跑图（AREA SELECT）纯色样式 */
+/* 课表跑图（AREA SELECT）纯色样式（8 向 text-shadow 替代 WebkitTextStroke，安卓/鸿蒙 WebView 零发黑） */
 .arcade-stroke {
-    -webkit-text-stroke: 1.5px #064e3b;
-    paint-order: stroke fill;
-    text-shadow: 0 2px 0 rgba(6, 78, 59, 0.35);
+    text-shadow:
+        -1.2px -1.2px 0 #064e3b, 1.2px -1.2px 0 #064e3b,
+        -1.2px 1.2px 0 #064e3b, 1.2px 1.2px 0 #064e3b,
+        0 -1.2px 0 #064e3b, 0 1.2px 0 #064e3b,
+        -1.2px 0 0 #064e3b, 1.2px 0 0 #064e3b,
+        0 2px 0 rgba(6, 78, 59, 0.45);
 }
 .track-road {
     background: repeating-linear-gradient(90deg, #f59e0b 0 14px, #fde68a 14px 28px);
@@ -100,13 +107,19 @@ textarea::placeholder {
 }
 .q-mark-locked {
     color: #f59e0b;
-    -webkit-text-stroke: 1.8px #1e293b;
-    paint-order: stroke fill;
+    text-shadow:
+        -1px -1px 0 #1e293b, 1px -1px 0 #1e293b,
+        -1px 1px 0 #1e293b, 1px 1px 0 #1e293b,
+        0 -1px 0 #1e293b, 0 1px 0 #1e293b,
+        -1px 0 0 #1e293b, 1px 0 0 #1e293b;
 }
 .q-mark-now {
     color: #f43f5e;
-    -webkit-text-stroke: 1.8px #4c0519;
-    paint-order: stroke fill;
+    text-shadow:
+        -1px -1px 0 #4c0519, 1px -1px 0 #4c0519,
+        -1px 1px 0 #4c0519, 1px 1px 0 #4c0519,
+        0 -1px 0 #4c0519, 0 1px 0 #4c0519,
+        -1px 0 0 #4c0519, 1px 0 0 #4c0519;
 }
 .day-slider-pill {
     will-change: transform, width;

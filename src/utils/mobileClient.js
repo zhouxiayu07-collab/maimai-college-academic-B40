@@ -585,7 +585,18 @@ async function fetchGradesAndExtrasNative(username) {
             });
             const kbData = typeof kbRes.data === 'string' ? JSON.parse(kbRes.data) : kbRes.data;
             const list = Array.isArray(kbData?.kbList) ? kbData.kbList : [];
-            return list.length ? { ...term, list } : null;
+            const sectionTimes = {};
+            for (const arr of [kbData?.jcList, kbData?.jcsjList, kbData?.sjdList, kbData?.jcxxList].filter(Array.isArray)) {
+                for (const row of arr) {
+                    const idx = Number(row.jc || row.jcdm || row.xh || row.jcmc?.match?.(/\d+/)?.[0]);
+                    const s = String(row.qssj || row.kssj || row.start || '').match(/(\d{1,2}:\d{2})/)?.[1];
+                    const e = String(row.jssj || row.end || '').match(/(\d{1,2}:\d{2})/)?.[1];
+                    if (idx >= 1 && idx <= 15 && s && e) {
+                        sectionTimes[idx] = { start: s.padStart(5, '0'), end: e.padStart(5, '0') };
+                    }
+                }
+            }
+            return list.length ? { ...term, list, sectionTimes: Object.keys(sectionTimes).length >= 6 ? sectionTimes : null } : null;
         };
         let kb = await queryKb(primary);
         if (!kb) {
@@ -595,6 +606,26 @@ async function fetchGradesAndExtrasNative(username) {
             kb = await queryKb(prev);
         }
         if (kb) {
+            let sectionTimes = kb.sectionTimes || null;
+            if (!sectionTimes) {
+                try {
+                    const jcRes = await CapacitorHttp.get({
+                        url: 'https://jwgl.usst.edu.cn/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151',
+                        headers: { 'User-Agent': UA, Referer: INDEX_URL },
+                    });
+                    const html = typeof jcRes.data === 'string' ? jcRes.data : '';
+                    const parsed = {};
+                    const re = /(?:第?\s*(\d{1,2})\s*节|<td[^>]*>\s*(\d{1,2})\s*<\/td>)[\s\S]{0,120}?(\d{1,2}:\d{2})\s*[-~—]\s*(\d{1,2}:\d{2})/gi;
+                    let mm;
+                    while ((mm = re.exec(html)) !== null) {
+                        const n = Number(mm[1] || mm[2]);
+                        if (n >= 1 && n <= 15 && !parsed[n]) {
+                            parsed[n] = { start: mm[3].padStart(5, '0'), end: mm[4].padStart(5, '0') };
+                        }
+                    }
+                    if (Object.keys(parsed).length >= 6) sectionTimes = parsed;
+                } catch {}
+            }
             const items = kb.list.map((item, idx) => ({
                 id: `kb_${item.kch_id || item.kch || idx}_${item.xqj || ''}_${item.jcs || ''}_${idx}`,
                 courseId: String(item.kch_id || item.kch || '').trim(),
@@ -608,7 +639,7 @@ async function fetchGradesAndExtrasNative(username) {
                 examMethod: String(item.khfsmc || '').trim(),
             })).filter(c => c.courseName);
             if (items.length) {
-                timetable = { fetchedAt: new Date().toISOString(), xnm: kb.xnm, xqm: kb.xqm, items };
+                timetable = { fetchedAt: new Date().toISOString(), xnm: kb.xnm, xqm: kb.xqm, sectionTimes, items };
             }
         }
     } catch {}
