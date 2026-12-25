@@ -1,13 +1,20 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-    getProfile, saveProfile,
-    getStoredReport, saveStoredReport, clearStoredReport,
-    getB50Prefs, saveB50Prefs, clearB50Prefs,
-    getTheme, saveTheme,
+    getProfile,
+    saveProfile,
+    getStoredReport,
+    saveStoredReport,
+    clearStoredReport,
+    getB50Prefs,
+    saveB50Prefs,
+    clearB50Prefs,
+    getTimetableState,
+    saveTimetableState,
+    clearTimetableState,
 } from '@/utils/storage';
 import {
     isNativeMobile,
@@ -16,29 +23,28 @@ import {
     nativeIdsLoginAndFetch,
 } from '@/utils/mobileClient';
 import { getSessionCreds, clearSessionCreds } from '@/utils/sessionCreds';
-import ASSET_MANIFEST from '../../public/assets/manifest.json';
 import { buildB50Data } from '@/utils/rating';
+import { renderCourseJacketDataUrl } from '@/utils/b50Canvas';
+import {
+    buildWeeklyAreas,
+    calcTermStartForWeek,
+    computeDayTrackLayout,
+    getLiveTimeInfo,
+    getWeekSummaryList,
+    pickRewardForCourse,
+    renderAreaSceneSvg,
+} from '@/utils/timetable';
+import { DressModal, ChallengeAndTuneModal, AccountSyncModal } from '@/components/PlayerModals';
+import CourseDetailTabCard from '@/components/CourseDetailTabCard';
+import ASSET_MANIFEST from '../../public/assets/manifest.json';
 
-function fileToDataUrl(file) {
-    return new Promise((resolve, reject) => {
-        if (!file) return reject(new Error('未选择文件'));
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('读取图片失败'));
-        reader.readAsDataURL(file);
-    });
-}
+const isChallenge = (c) => Boolean(c && (c.challengeType === 'quiz' || c.challengeType === 'hw'));
 
-export default function UserCenterPage() {
+export default function HomeTimetableHubPage() {
     const router = useRouter();
-    const avatarInputRef = useRef(null);
-    const [theme, setTheme] = useState('dark');
-    const [profile, setProfile] = useState({
-        nickname: '',
-        avatarDataUrl: '',
-        titleText: '上海理工大学',
-        subTitleText: 'USST · ACADEMIC B40',
-    });
+    const [mounted, setMounted] = useState(false);
+    const [nativeApp, setNativeApp] = useState(false);
+    const [profile, setProfile] = useState({ nickname: '', avatarDataUrl: '' });
     const [report, setReport] = useState(null);
     const [prefs, setPrefs] = useState({
         attendanceMap: {},
@@ -50,45 +56,80 @@ export default function UserCenterPage() {
         selectedPlateUrl: '',
         selectedIconUrl: '',
     });
-    const [challengeOpen, setChallengeOpen] = useState(false);
-    const [challengeTab, setChallengeTab] = useState('dan');
-    const [courseTuneOpen, setCourseTuneOpen] = useState(false);
+    const [ttState, setTtState] = useState({
+        selectedWeek: -1,
+        termStartDate: '',
+        customCourses: [],
+        deletedIds: [],
+        manualClearedIds: [],
+        activeTimetableTitle: '',
+        activeTimetablePlate: '',
+    });
+    const [storySeed, setStorySeed] = useState(0);
+    const [clockTick, setClockTick] = useState(0);
+    const [activeDayIdx, setActiveDayIdx] = useState(0);
+    const [selectedNodeByDay, setSelectedNodeByDay] = useState({});
+
+    // 弹窗状态
+    const [weekModalOpen, setWeekModalOpen] = useState(false);
+    const [addOpen, setAddOpen] = useState(false);
+    const [bagOpen, setBagOpen] = useState(false);
+    const [rewardModal, setRewardModal] = useState(null);
     const [dressOpen, setDressOpen] = useState(false);
-    const [dressTab, setDressTab] = useState('plates');
-    const [dressQuery, setDressQuery] = useState('');
-    const [manifest] = useState(() => ASSET_MANIFEST || { plates: [], danPlates: {}, icons: [], frames: [] });
-    const [customPlateUrl, setCustomPlateUrl] = useState('');
-    const [customIconUrl, setCustomIconUrl] = useState('');
+    const [challengeOpen, setChallengeOpen] = useState(false);
+    const [accountOpen, setAccountOpen] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [refreshMsg, setRefreshMsg] = useState('');
-    const [authChecked, setAuthChecked] = useState(false);
+
+    // 自由添加课程表单状态
+    const [formDay, setFormDay] = useState('mon');
+    const [formSlot, setFormSlot] = useState('1-2|08:00-09:35');
+    const [formName, setFormName] = useState('');
+    const [formRoom, setFormRoom] = useState('');
+    const [formIcon, setFormIcon] = useState('math');
+    const [formTier, setFormTier] = useState('REMASTER|14.5|#9333ea');
+    const [formChallenge, setFormChallenge] = useState('none');
+
+    // 纯 GPU translate3d 轮播与 7 日胶囊滑块 refs（零 scroll-snap 冲突、零过冲）
+    const dayBtnRefs = useRef([]);
+    const [pillStyle, setPillStyle] = useState({ width: 0, left: 0, ready: false });
+    const [dragX, setDragX] = useState(0);
+    const [isDragging, setIsDragging] = useState(false);
+    const dragRef = useRef({ active: false, startX: 0, startY: 0, locked: null, dx: 0 });
 
     useEffect(() => {
-        setTheme(getTheme());
-        const p = getProfile();
-        setProfile(p);
         const stored = getStoredReport();
-        setPrefs(getB50Prefs());
         if (!stored?.semesters?.length) {
             router.replace('/login');
             return;
         }
+        setProfile(getProfile());
         setReport(stored);
-        setAuthChecked(true);
+        setPrefs(getB50Prefs());
+        setTtState(getTimetableState());
+        setActiveDayIdx(getLiveTimeInfo().dayIdx);
+        setNativeApp(isNativeMobile());
+        setMounted(true);
+        const timer = setInterval(() => setClockTick(t => t + 1), 30000);
+        return () => clearInterval(timer);
     }, [router]);
 
     useEffect(() => {
         const onBack = (e) => {
+            if (rewardModal) { setRewardModal(null); e.preventDefault(); return; }
+            if (weekModalOpen) { setWeekModalOpen(false); e.preventDefault(); return; }
+            if (addOpen) { setAddOpen(false); e.preventDefault(); return; }
+            if (bagOpen) { setBagOpen(false); e.preventDefault(); return; }
             if (dressOpen) { setDressOpen(false); e.preventDefault(); return; }
             if (challengeOpen) { setChallengeOpen(false); e.preventDefault(); return; }
-            if (courseTuneOpen) { setCourseTuneOpen(false); e.preventDefault(); return; }
+            if (accountOpen) { setAccountOpen(false); e.preventDefault(); return; }
         };
         window.addEventListener('capacitor-back', onBack);
         return () => window.removeEventListener('capacitor-back', onBack);
-    }, [dressOpen, challengeOpen, courseTuneOpen]);
+    }, [rewardModal, weekModalOpen, addOpen, bagOpen, dressOpen, challengeOpen, accountOpen]);
 
     const b50 = useMemo(() => {
-        if (!report) return null;
+        if (!report?.semesters?.length) return null;
         return buildB50Data(report, {
             apGpaThreshold: 4.5,
             attendanceMap: prefs.attendanceMap,
@@ -107,68 +148,203 @@ export default function UserCenterPage() {
         return b50.unlockedTitles?.find(x => x.id === prefs.equippedTitleId) || b50.defaultTitle || null;
     }, [b50, prefs.equippedTitleId]);
 
-    const dark = theme === 'dark';
+    const {
+        areas,
+        isRealTimetable,
+        currentWeek,
+        effectiveWeek,
+        weekRelation,
+        isBossWeek,
+        examTotalCount,
+        weekRangeText,
+        weekPhaseLabel,
+    } = useMemo(() => {
+        void clockTick;
+        return buildWeeklyAreas(report, ttState, storySeed);
+    }, [report, ttState, storySeed, clockTick]);
 
-    const toggleTheme = () => {
-        const next = dark ? 'light' : 'dark';
-        setTheme(next);
-        saveTheme(next);
+    const weekSummaryList = useMemo(
+        () => getWeekSummaryList(report, ttState),
+        [report, ttState]
+    );
+
+    const selectWeek = (weekNum) => {
+        const clamped = weekNum === 0 ? 0 : Math.max(1, Math.min(20, weekNum));
+        setTtState(saveTimetableState({ selectedWeek: clamped }));
     };
 
-    const handleAvatarChange = async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-            const dataUrl = await fileToDataUrl(file);
-            setProfile(saveProfile({ avatarDataUrl: dataUrl }));
-            setPrefs(saveB50Prefs({ selectedIconUrl: '' }));
-        } catch {}
+    const maxWeeks = weekSummaryList.length || 20;
+    const firstExamWeek = useMemo(
+        () => weekSummaryList.find(w => w.examCount > 0)?.week || null,
+        [weekSummaryList]
+    );
+
+    const stepWeek = (delta) => {
+        const base = effectiveWeek === 0 ? currentWeek : effectiveWeek;
+        selectWeek(Math.max(1, Math.min(maxWeeks, base + delta)));
     };
 
-    const equipPlate = (id) => {
-        const next = saveB50Prefs({ equippedPlateId: id });
-        setPrefs(next);
+    const calibrateCurrentWeek = (weekNum) => {
+        const nextStart = calcTermStartForWeek(weekNum);
+        setTtState(saveTimetableState({ termStartDate: nextStart, selectedWeek: weekNum }));
+        setWeekModalOpen(false);
     };
 
-    const equipTitle = (id) => {
-        const next = saveB50Prefs({ equippedTitleId: id });
-        setPrefs(next);
-    };
-
-    const toggleShowPlate = () => {
-        const next = saveB50Prefs({ showPlate: prefs.showPlate === false ? true : false });
-        setPrefs(next);
-    };
-
-    const selectPlateUrl = (url) => {
-        const next = saveB50Prefs({ selectedPlateUrl: url });
-        setPrefs(next);
-    };
-
-    const selectIconUrl = (url) => {
-        if (url) {
-            setProfile(saveProfile({ avatarDataUrl: '' }));
+    const jacketMap = useMemo(() => {
+        const map = {};
+        if (!mounted || typeof document === 'undefined') return map;
+        for (const d of areas) {
+            for (const c of d.courses) {
+                if (!map[c.id]) {
+                    map[c.id] = renderCourseJacketDataUrl(c.courseForJacket, 140);
+                }
+            }
         }
-        const next = saveB50Prefs({ selectedIconUrl: url });
-        setPrefs(next);
+        return map;
+    }, [areas, mounted]);
+
+    const rewardStats = useMemo(() => {
+        let unlocked = 0;
+        let total = 0;
+        const items = [];
+        for (const d of areas) {
+            for (const c of d.courses) {
+                total++;
+                const ok = c.status === 'clear';
+                if (ok) unlocked++;
+                items.push({ id: c.id, day: d.day, source: c.name, ok, ...c.reward });
+            }
+            if (d.areaReward) {
+                total++;
+                const ok = d.courses.length > 0 && d.courses.every(c => c.status === 'clear');
+                if (ok) unlocked++;
+                items.push({ id: `area_${d.id}`, day: d.day, source: `${d.day}区域 GOAL 全通关`, ok, ...d.areaReward });
+            }
+        }
+        return { unlocked, total, items };
+    }, [areas]);
+
+    const updatePillPosition = useCallback((idx) => {
+        const btn = dayBtnRefs.current[idx];
+        if (!btn) return;
+        setPillStyle({ width: btn.offsetWidth, left: btn.offsetLeft, ready: true });
+    }, []);
+
+    useEffect(() => {
+        if (!mounted) return;
+        const raf = requestAnimationFrame(() => updatePillPosition(activeDayIdx));
+        const onResize = () => updatePillPosition(activeDayIdx);
+        window.addEventListener('resize', onResize);
+        return () => {
+            cancelAnimationFrame(raf);
+            window.removeEventListener('resize', onResize);
+        };
+    }, [mounted, activeDayIdx, updatePillPosition, areas]);
+
+    const scrollToDay = useCallback((idx) => {
+        const len = areas.length || 7;
+        const nextIdx = ((idx % len) + len) % len;
+        setActiveDayIdx(nextIdx);
+        updatePillPosition(nextIdx);
+    }, [areas.length, updatePillPosition]);
+
+    useEffect(() => {
+        const onKey = (e) => {
+            if (addOpen || bagOpen || rewardModal || dressOpen || challengeOpen || accountOpen || weekModalOpen) return;
+            const tag = e.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                scrollToDay(activeDayIdx - 1);
+            } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                scrollToDay(activeDayIdx + 1);
+            } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                const curDay = areas[activeDayIdx];
+                if (!curDay || !curDay.courses.length) return;
+                e.preventDefault();
+                const n = curDay.courses.length;
+                const defIdx = Math.max(0, curDay.courses.findIndex(c => c.status === 'now'));
+                const curIdx = Math.min(selectedNodeByDay[curDay.id] ?? defIdx, n - 1);
+                const nextIdx = e.key === 'ArrowDown' ? (curIdx + 1) % n : (curIdx - 1 + n) % n;
+                setSelectedNodeByDay(prev => ({ ...prev, [curDay.id]: nextIdx }));
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [activeDayIdx, areas, selectedNodeByDay, scrollToDay, addOpen, bagOpen, rewardModal, dressOpen, challengeOpen, accountOpen, weekModalOpen]);
+
+    // 统一触控 & 鼠标拖拽（1:1 跟手，松手单调减速落位，绝无回弹过冲）
+    const finishDrag = useCallback(() => {
+        if (!dragRef.current.active) return;
+        const dx = dragRef.current.dx;
+        dragRef.current = { active: false, startX: 0, startY: 0, locked: null, dx: 0 };
+        setIsDragging(false);
+        setDragX(0);
+        if (Math.abs(dx) >= 48) {
+            scrollToDay(dx < 0 ? activeDayIdx + 1 : activeDayIdx - 1);
+        }
+    }, [activeDayIdx, scrollToDay]);
+
+    const handleMouseDown = (e) => {
+        if (typeof window !== 'undefined' && window.innerWidth >= 1024) return;
+        if (e.target.closest('button')) return;
+        dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, locked: 'x', dx: 0 };
+        setIsDragging(true);
     };
 
-    const toggleAttendance = (key) => {
-        const map = { ...(prefs.attendanceMap || {}) };
-        map[key] = map[key] === true ? false : true;
-        const next = saveB50Prefs({ attendanceMap: map });
-        setPrefs(next);
+    const handleTouchStart = (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        dragRef.current = { active: true, startX: t.clientX, startY: t.clientY, locked: null, dx: 0 };
     };
 
-    const updateMul = (key, val) => {
-        const map = { ...(prefs.multiplierMap || {}) };
-        if (val === '' || val == null) delete map[key];
-        else map[key] = Number(val);
-        const next = saveB50Prefs({ multiplierMap: map });
-        setPrefs(next);
+    const handleTouchMove = (e) => {
+        if (!dragRef.current.active || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        const dx = t.clientX - dragRef.current.startX;
+        const dy = t.clientY - dragRef.current.startY;
+        if (!dragRef.current.locked) {
+            if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+            dragRef.current.locked = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+            if (dragRef.current.locked === 'x') setIsDragging(true);
+        }
+        if (dragRef.current.locked === 'x') {
+            dragRef.current.dx = dx;
+            setDragX(dx);
+        }
     };
 
-    const handleRefreshGrades = async () => {
+    const handleTouchEnd = () => finishDrag();
+
+    useEffect(() => {
+        const onMove = (e) => {
+            if (!dragRef.current.active || dragRef.current.locked !== 'x') return;
+            const dx = e.clientX - dragRef.current.startX;
+            dragRef.current.dx = dx;
+            setDragX(dx);
+        };
+        const onUp = () => finishDrag();
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+    }, [finishDrag]);
+
+    const handleSaveProfile = (patch) => setProfile(saveProfile(patch));
+    const handleSavePrefs = (patch) => setPrefs(saveB50Prefs(patch));
+
+    const handleCyclePlateBg = () => {
+        const list = ASSET_MANIFEST?.plates || [];
+        if (!list.length) return;
+        const curIdx = list.indexOf(prefs.selectedPlateUrl);
+        const nextUrl = list[(curIdx + 1) % list.length];
+        handleSavePrefs({ selectedPlateUrl: nextUrl });
+    };
+
+    const handleRefreshAll = async () => {
         if (refreshing) return;
         setRefreshing(true);
         setRefreshMsg('');
@@ -179,9 +355,7 @@ export default function UserCenterPage() {
                 try {
                     nextData = await nativeRefreshGradesWithSession(report?.studentId || creds?.username || '');
                 } catch {
-                    if (creds) {
-                        nextData = await nativeIdsLoginAndFetch(creds.username, creds.password);
-                    }
+                    if (creds) nextData = await nativeIdsLoginAndFetch(creds.username, creds.password);
                 }
             } else if (creds) {
                 const res = await fetch('/api/auth/login', {
@@ -199,13 +373,12 @@ export default function UserCenterPage() {
             saveStoredReport(nextData);
             setReport(nextData);
             if (nextData?.attendance?.byCourseKey && Object.keys(nextData.attendance.byCourseKey).length > 0) {
-                const merged = { ...(prefs.attendanceMap || {}), ...nextData.attendance.byCourseKey };
-                setPrefs(saveB50Prefs({ attendanceMap: merged }));
+                handleSavePrefs({ attendanceMap: { ...(prefs.attendanceMap || {}), ...nextData.attendance.byCourseKey } });
             }
-            setRefreshMsg('成绩已更新');
+            setRefreshMsg('成绩与课表已同步 ✓');
             setTimeout(() => setRefreshMsg(''), 2500);
         } catch (err) {
-            setRefreshMsg(err?.message || '刷新失败，请重新登录');
+            setRefreshMsg(err?.message || '同步失败，请重新登录');
             setTimeout(() => setRefreshMsg(''), 3000);
         } finally {
             setRefreshing(false);
@@ -215,889 +388,1457 @@ export default function UserCenterPage() {
     const handleLogout = () => {
         clearStoredReport();
         clearB50Prefs();
+        clearTimetableState();
         clearSessionCreds();
         clearNativeCookies();
         saveProfile({ avatarDataUrl: '', nickname: '' });
-        setProfile(getProfile());
-        setPrefs(getB50Prefs());
-        setReport(null);
         router.replace('/login');
     };
+
+    const openAddModalForDay = (dayId) => {
+        setFormDay(dayId || areas[activeDayIdx]?.id || 'mon');
+        setFormName('');
+        setFormRoom('');
+        setAddOpen(true);
+    };
+
+    const handleAddSubmit = (e) => {
+        e.preventDefault();
+        const name = formName.trim();
+        if (!name) return;
+        const [slot, time] = formSlot.split('|');
+        const [tier, level, color] = formTier.split('|');
+        const challengeText = formChallenge === 'boss'
+            ? '🔥 期末魔王曲：自定义考试（LIFE 生存挑战）'
+            : formChallenge === 'quiz'
+                ? '🧪 课题曲：自定义随堂测验待通关'
+                : formChallenge === 'hw'
+                    ? '📝 课题曲：自定义待交作业（DDL 进行中）'
+                    : '☕ 无作业无测验 · 顺风巡航';
+        const newId = `custom_${Date.now()}`;
+        const newCourse = {
+            id: newId,
+            dayId: formDay,
+            slot,
+            time,
+            name,
+            room: formRoom.trim() || '一教 101',
+            tier,
+            level,
+            color,
+            iconKey: formIcon,
+            challengeType: formChallenge,
+            challengeText,
+            reward: pickRewardForCourse(name, newId, effectiveWeek, null, formIcon),
+        };
+        setTtState(saveTimetableState({
+            customCourses: [...(ttState.customCourses || []), newCourse],
+        }));
+        setAddOpen(false);
+        const targetIdx = areas.findIndex(a => a.id === formDay);
+        if (targetIdx >= 0 && targetIdx !== activeDayIdx) {
+            setTimeout(() => scrollToDay(targetIdx, true), 40);
+        }
+    };
+
+    const handleDeleteCourse = (dayId, courseId, isCustom) => {
+        const patch = isCustom
+            ? { customCourses: (ttState.customCourses || []).filter(c => c.id !== courseId) }
+            : { deletedIds: Array.from(new Set([...(ttState.deletedIds || []), courseId])) };
+        setTtState(saveTimetableState(patch));
+        setSelectedNodeByDay(prev => ({ ...prev, [dayId]: 0 }));
+    };
+
+    const getRemainingLife = (course) => {
+        if (!course?.isBoss) return 0;
+        return course.bossInitialLife ?? course.bossMaxLife;
+    };
+
+    const handleCompleteCourse = (day, course) => {
+        if (!course || course.status === 'clear') return;
+        if (!course.hasEnded) return;
+        if (course.isBoss && getRemainingLife(course) <= 0) return;
+        const scopedKey = `${effectiveWeek}:${course.id}`;
+        const nextManual = Array.from(new Set([...(ttState.manualClearedIds || []), scopedKey]));
+        const areaCleared = day.courses.every(x => x.id === course.id || x.status === 'clear');
+        const nextPatch = {
+            manualClearedIds: nextManual,
+            activeTimetableTitle: course.reward?.name || ttState.activeTimetableTitle,
+        };
+        if (areaCleared && day.areaReward?.name) {
+            nextPatch.activeTimetablePlate = day.areaReward.name.split('·')[0].trim();
+        }
+        setTtState(saveTimetableState(nextPatch));
+        setRewardModal({
+            course,
+            jacketUrl: jacketMap[course.id] || '',
+            areaCleared,
+            areaReward: day.areaReward,
+            survivedLife: course.isBoss ? getRemainingLife(course) : null,
+            maxLife: course.isBoss ? course.bossMaxLife : null,
+        });
+    };
+
+    if (!mounted) {
+        return <div className="min-h-screen w-full b40-sky-bg" />;
+    }
 
     const displayName = (profile.nickname && !/^\d{8,}$/.test(profile.nickname.trim()))
         ? profile.nickname.trim()
         : 'USSTer';
-
-    if (!authChecked) {
-        return <div className={`min-h-screen ${dark ? 'bg-[#14141a]' : 'bg-[#fdf2f8]'}`} />;
+    const plateBgUrl = prefs.selectedPlateUrl || (ASSET_MANIFEST?.plates?.[0] || '');
+    const avatarUrl = profile.avatarDataUrl || prefs.selectedIconUrl || (ASSET_MANIFEST?.icons?.[0] || '');
+    const activePlateLabel = ttState.activeTimetablePlate || equippedPlate?.label || '';
+    const activeTitleLabel = ttState.activeTimetableTitle || equippedTitle?.label || '早八灵魂出窍态';
+    const weekTotalCourses = areas.reduce((s, d) => s + d.courses.length, 0);
+    const weekClearedCourses = areas.reduce((s, d) => s + d.courses.filter(c => c.status === 'clear').length, 0);
+    const weekPendingChallenges = areas.reduce(
+        (s, d) => s + d.courses.filter(c => isChallenge(c) && c.status !== 'clear').length,
+        0
+    );
+    const weekChallengeList = [];
+    for (let di = 0; di < areas.length; di++) {
+        const d = areas[di];
+        for (let ci = 0; ci < d.courses.length; ci++) {
+            const c = d.courses[ci];
+            if (isChallenge(c)) {
+                weekChallengeList.push({ dayIdx: di, courseIdx: ci, dayId: d.id, day: d.day, course: c });
+            }
+        }
     }
 
     return (
-        <div className={`min-h-screen flex flex-col transition-colors duration-200 ${
-            dark ? 'bg-[#14141a] text-slate-100' : 'bg-gradient-to-br from-[#fdf2f8] via-[#f5f7ff] to-[#f0f9ff] text-slate-800'
-        }`}>
-            {/* 顶部导航栏 */}
-            <header className={`h-14 flex items-center justify-center relative border-b backdrop-blur-md ${
-                dark ? 'bg-[#1a1a22]/90 border-[#262733]' : 'bg-white/85 border-slate-200/80 shadow-sm shadow-slate-200/40'
-            }`}>
-                <h1 className="text-[16px] font-bold tracking-wide">USST · ACADEMIC B40</h1>
-            </header>
-
-            {/* 主体内容 */}
-            <main className="flex-1 flex flex-col items-center px-4 pt-8 pb-16">
-                <div className="w-full max-w-[420px] space-y-6">
-                    {/* 顶部大卡片 */}
-                    <section className={`relative rounded-[22px] border px-6 pt-9 pb-7 shadow-xl ${
-                        dark
-                            ? 'bg-[#20212b] border-[#2e3040] shadow-black/40'
-                            : 'bg-white border-slate-200 shadow-slate-300/40'
-                    }`}>
-                        {/* 右上角主题切换圆钮 */}
+        <div className="min-h-[100dvh] w-full b40-sky-bg text-slate-800 flex justify-center">
+            <div
+                className={`w-full min-h-[100dvh] flex flex-col relative ${
+                    nativeApp
+                        ? 'max-w-[440px] pb-[env(safe-area-inset-bottom)]'
+                        : 'max-w-[460px] lg:max-w-[1160px] lg:px-5 lg:pb-6'
+                }`}
+            >
+                {/* 1. 现代平面纯色顶栏（自动兼容安卓全面屏安全区，与 #1e293b 状态栏无缝融合） */}
+                <header
+                    className={`bg-[#1e293b] text-white border-b-2 border-[#10b981] shrink-0 sticky top-0 z-30 pt-[env(safe-area-inset-top)] ${
+                        nativeApp ? '' : 'lg:mt-3 lg:rounded-lg lg:border-b-0 lg:shadow-sm lg:pt-0'
+                    }`}
+                >
+                    <div className="h-11 lg:h-13 px-2.5 lg:px-5 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-[#facc15] text-slate-900 text-[11px] lg:text-xs font-black tracking-wider">
+                            USST
+                        </span>
+                        <span className="text-xs lg:text-base font-black tracking-wide">上理DX</span>
                         <button
-                            onClick={toggleTheme}
-                            aria-label="切换深浅色主题"
-                            className={`absolute -top-3.5 -right-2.5 w-11 h-11 rounded-full flex items-center justify-center border shadow-lg transition hover:scale-105 ${
-                                dark
-                                    ? 'bg-[#2b2d3e] border-[#3d4057] text-indigo-300'
-                                    : 'bg-white border-slate-200 text-amber-500'
-                            }`}
+                            type="button"
+                            onClick={() => setWeekModalOpen(true)}
+                            className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[10.5px] lg:text-[11px] font-black flex items-center gap-1 cursor-pointer transition"
                         >
-                            {dark ? (
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                                    <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
-                                </svg>
-                            ) : (
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                                    <circle cx="12" cy="12" r="4" />
-                                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-                                </svg>
+                            <span>{effectiveWeek === 0 ? '全周' : `第${effectiveWeek}周`}</span>
+                            {effectiveWeek === currentWeek && (
+                                <span className="px-1 rounded-sm bg-[#10b981] text-white text-[8.5px] leading-tight">本周</span>
                             )}
+                            <span className="text-[9px] opacity-80">▾</span>
                         </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => openAddModalForDay(areas[activeDayIdx]?.id)}
+                            title="添加自定义课程"
+                            className="h-6.5 lg:h-7 px-2 lg:px-2.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-black flex items-center justify-center gap-1 cursor-pointer transition"
+                        >
+                            <span>＋</span>
+                            {!nativeApp && <span className="hidden lg:inline">添课</span>}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setBagOpen(true)}
+                            title="本周奖励仓库"
+                            className="h-6.5 lg:h-7 px-2 lg:px-2.5 rounded bg-white/10 hover:bg-white/20 border border-white/15 text-slate-100 text-[10.5px] lg:text-[11px] font-black flex items-center gap-1 cursor-pointer transition"
+                        >
+                            <span>🎁</span>
+                            <span className="font-mono">{rewardStats.unlocked}/{rewardStats.total}</span>
+                        </button>
+                    </div>
+                    </div>
+                </header>
 
-                        {/* 头像（点击可上传） */}
-                        <div className="flex flex-col items-center">
-                            <button
-                                onClick={() => avatarInputRef.current?.click()}
-                                title="点击上传自定义头像"
-                                className="group relative w-[92px] h-[92px] rounded-2xl overflow-hidden border-[3px] border-white/90 shadow-lg transition hover:scale-105"
-                            >
-                                {profile.avatarDataUrl ? (
-                                    <img src={profile.avatarDataUrl} alt="头像" className="w-full h-full object-cover" />
-                                ) : (
-                                    <div className="w-full h-full bg-gradient-to-br from-pink-300 via-purple-300 to-sky-300 flex flex-col items-center justify-center text-white">
-                                        <svg width="42" height="42" viewBox="0 0 24 24" fill="currentColor" className="opacity-95">
-                                            <circle cx="12" cy="8" r="4" />
-                                            <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
-                                        </svg>
-                                    </div>
-                                )}
-                                <div className="absolute inset-x-0 bottom-0 bg-black/55 text-[10px] font-bold text-white py-0.5 opacity-90 group-hover:opacity-100">
-                                    上传头像
-                                </div>
-                            </button>
-                            <input
-                                ref={avatarInputRef}
-                                type="file"
-                                accept="image/*"
-                                onChange={handleAvatarChange}
-                                className="hidden"
-                            />
-
-                            {/* 昵称（紧贴头像下方，直接点击编辑，回车 / 失焦保存） */}
-                            <div className="mt-4 w-full max-w-[240px]">
-                                <div className={`group flex items-center gap-1.5 rounded-xl border px-3 py-1.5 transition ${
-                                    dark
-                                        ? 'bg-[#1a1b24] border-[#2e3040] focus-within:border-indigo-400'
-                                        : 'bg-slate-50 border-slate-200 focus-within:border-indigo-400'
-                                }`}>
-                                    <input
-                                        key={displayName}
-                                        defaultValue={displayName === '请先登录' ? '' : displayName}
-                                        maxLength={16}
-                                        placeholder="点击设置昵称"
-                                        aria-label="显示昵称"
-                                        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                                        onBlur={e => {
-                                            const v = e.target.value.trim();
-                                            if (v !== (profile.nickname || '')) setProfile(saveProfile({ nickname: v }));
-                                        }}
-                                        className="flex-1 min-w-0 bg-transparent text-center text-[20px] font-black tracking-wide outline-none"
+                {/* 主体双端布局（桌面端双栏以右栏自然高度为基准，左右顶底严格 0px 平齐） */}
+                <div className={`flex-1 flex flex-col ${nativeApp ? '' : 'lg:flex-none lg:grid lg:grid-cols-[356px_minmax(0,1fr)] lg:gap-4 lg:items-stretch lg:pt-4'}`}>
+                    {/* 左栏 / 移动端顶部：手机端极度紧凑单屏直达，桌面端与右栏顶底平齐 */}
+                    <aside className={`shrink-0 ${nativeApp ? '' : 'lg:flex lg:flex-col lg:space-y-3 lg:min-h-0'}`}>
+                        {/* 2. 玩家名牌条 */}
+                        <div className={`px-2.5 pt-1.5 pb-1 ${nativeApp ? '' : 'lg:p-0'}`}>
+                            <div className="relative rounded-lg overflow-hidden flat-card bg-white text-slate-900 p-1.5 lg:p-2.5 flex items-center gap-2 lg:gap-2.5">
+                                {plateBgUrl && (
+                                    <img
+                                        src={plateBgUrl}
+                                        alt="姓名框底图"
+                                        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
                                     />
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={dark ? 'text-indigo-300' : 'text-indigo-500'}>
-                                        <path d="M12 20h9" />
-                                        <path d="M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4Z" />
-                                    </svg>
+                                )}
+                                <div
+                                    className="absolute inset-y-0 left-0 w-[78%] pointer-events-none"
+                                    style={{ background: 'linear-gradient(90deg, #ffffff 0%, rgba(255,255,255,0.92) 72%, rgba(255,255,255,0) 100%)' }}
+                                />
+
+                                <button
+                                    type="button"
+                                    onClick={() => setDressOpen(true)}
+                                    title="点击更换头像/姓名框/昵称"
+                                    className="relative z-10 w-10 h-10 lg:w-12 lg:h-12 shrink-0 rounded-md border border-slate-200 bg-[#4f46e5] overflow-hidden flex items-center justify-center text-white font-black text-lg lg:text-xl cursor-pointer"
+                                >
+                                    {avatarUrl ? (
+                                        <img src={avatarUrl} alt="头像" className="w-full h-full object-cover" />
+                                    ) : (
+                                        '☺'
+                                    )}
+                                </button>
+
+                                <div className="relative z-10 flex-1 min-w-0 space-y-0.5 lg:space-y-1">
+                                    <div className="flex items-center gap-1">
+                                        <span className="px-1.5 py-0.5 rounded-sm bg-[#4f46e5] text-white font-mono font-black text-[9.5px] lg:text-[10px]">
+                                            DX {b50?.totalRating ?? 0}
+                                        </span>
+                                        <span
+                                            className="px-1.5 py-0.5 rounded-sm text-white font-black text-[9.5px] lg:text-[10px]"
+                                            style={{ background: b50?.dan?.color || '#f59e0b' }}
+                                        >
+                                            {b50?.dan?.label || '初学者'}
+                                        </span>
+                                        {activePlateLabel && (
+                                            <span className="px-1.5 py-0.5 rounded-sm bg-[#f43f5e] text-white font-black text-[9.5px] lg:text-[10px] truncate max-w-[84px] lg:max-w-[96px]">
+                                                {activePlateLabel}
+                                            </span>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={handleCyclePlateBg}
+                                            title="快速切换姓名框底图"
+                                            className="ml-auto px-1.5 py-0.5 rounded-sm bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-[10px] cursor-pointer"
+                                        >
+                                            🎨
+                                        </button>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="text-xs lg:text-sm font-black text-slate-900 leading-tight truncate">{displayName}</span>
+                                        <span className="px-1.5 py-0.5 rounded-sm bg-slate-800 text-[#fde047] text-[9.5px] font-bold truncate max-w-[140px] lg:hidden">
+                                            ✦ {activeTitleLabel}
+                                        </span>
+                                    </div>
+                                    <div className="hidden lg:block px-2 py-0.5 rounded-sm bg-slate-800 text-[#fde047] text-[10px] font-bold truncate">
+                                        ✦ {activeTitleLabel}
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
-                        {/* 内嵌欢迎 / Rating 卡片 */}
-                        <div className={`mt-5 rounded-2xl border px-5 py-5 text-center ${
-                            dark
-                                ? 'bg-[#1a1b24] border-[#2e3040]'
-                                : 'bg-slate-50 border-slate-200'
-                        }`}>
-                            {b50 ? (
-                                <>
-                                    <div className="flex items-center justify-center gap-2">
-                                        <span className={`text-xs font-bold tracking-wider ${dark ? 'text-indigo-300' : 'text-indigo-600'}`}>
-                                            USST RATING · {b50.dan.label}
+                        {/* 3. B40 主打入口 + 快捷功能（手机端合并为单行超紧凑横条，桌面端展开大海报+3格条） */}
+                        <div className={`px-2.5 pb-1.5 ${nativeApp ? '' : 'lg:p-0 lg:space-y-2.5'}`}>
+                            {/* 移动端紧凑一行：电光蓝 B40 主按钮 + 装扮/牌子/同步 */}
+                            <div className={`${nativeApp ? 'flex' : 'flex lg:hidden'} items-stretch gap-1.5`}>
+                                <Link
+                                    href="/b50"
+                                    className="flex-1 min-w-0 rounded-lg bg-[#4f46e5] text-white px-2.5 py-1.5 flex items-center justify-between gap-1.5 shadow-sm active:opacity-90"
+                                >
+                                    <div className="min-w-0 flex items-center gap-1.5">
+                                        <span className="shrink-0 px-1.5 py-0.5 rounded-sm bg-[#facc15] text-slate-900 text-[9.5px] font-black">
+                                            B40
                                         </span>
-                                        {equippedPlate && (
-                                            <span className={`text-[10px] font-black text-white px-2 py-0.5 rounded-full shadow ${
-                                                equippedPlate.kind === '神'
-                                                    ? 'bg-gradient-to-r from-pink-400 via-purple-500 to-sky-400'
-                                                    : equippedPlate.kind === '将'
-                                                        ? 'bg-gradient-to-r from-amber-400 to-rose-500'
-                                                        : 'bg-gradient-to-r from-emerald-400 to-teal-600'
-                                            }`}>
-                                                {equippedPlate.label}
+                                        <span className="text-xs font-black truncate">成绩海报</span>
+                                    </div>
+                                    <span className="shrink-0 text-xs font-black text-[#facc15]">进入 ›</span>
+                                </Link>
+                                <button
+                                    type="button"
+                                    onClick={() => setDressOpen(true)}
+                                    className="shrink-0 px-2.5 py-1.5 rounded-lg flat-card bg-white text-slate-800 text-[11px] font-black cursor-pointer"
+                                    title="装扮与昵称"
+                                >
+                                    🎨 装扮
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setChallengeOpen(true)}
+                                    className="shrink-0 px-2.5 py-1.5 rounded-lg flat-card bg-white text-slate-800 text-[11px] font-black cursor-pointer"
+                                    title="牌子与段位"
+                                >
+                                    🏅 {b50?.unlockedPlates?.length || 0}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setAccountOpen(true)}
+                                    className="shrink-0 px-2.5 py-1.5 rounded-lg flat-card bg-white text-slate-800 text-[11px] font-black cursor-pointer"
+                                    title="同步与账号"
+                                >
+                                    ⚙
+                                </button>
+                            </div>
+
+                            {/* Web 桌面端舒展大海报 + 3 格功能条 */}
+                            {!nativeApp && (
+                                <div className="hidden lg:block space-y-2.5">
+                                    <Link
+                                        href="/b50"
+                                        className="group relative flex items-stretch w-full rounded-lg bg-[#4f46e5] hover:bg-[#4338ca] text-white overflow-hidden shadow-sm transition"
+                                    >
+                                        <div className="flex-1 min-w-0 px-3.5 py-3">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="text-[10px] font-black tracking-wider px-1.5 py-0.5 rounded-sm bg-[#facc15] text-slate-900">
+                                                    BEST 40
+                                                </span>
+                                                <span className="text-[10.5px] font-mono font-bold text-indigo-100 truncate">
+                                                    B30 {b50?.b35Rating ?? 0} + B10 {b50?.b15Rating ?? 0}
+                                                </span>
+                                            </div>
+                                            <div className="text-[15px] font-black tracking-wide leading-tight mt-1">
+                                                生成 / 查看 B40 成绩海报
+                                            </div>
+                                        </div>
+                                        <div className="shrink-0 w-20 pl-3 bg-[#facc15] text-slate-900 flex flex-col items-center justify-center font-black text-xs group-hover:bg-amber-300 transition cut-flap-right">
+                                            <span className="text-base leading-none">›</span>
+                                            <span className="text-[10px] tracking-widest mt-0.5">进入</span>
+                                        </div>
+                                    </Link>
+
+                                    <div className="grid grid-cols-3 rounded-lg overflow-hidden flat-card bg-white divide-x divide-slate-200">
+                                        <button
+                                            type="button"
+                                            onClick={() => setDressOpen(true)}
+                                            className="py-2 px-1.5 hover:bg-slate-50 text-slate-800 text-[11px] font-black transition cursor-pointer"
+                                        >
+                                            🎨 装扮/昵称
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setChallengeOpen(true)}
+                                            className="py-2 px-1.5 hover:bg-slate-50 text-slate-800 text-[11px] font-black transition cursor-pointer"
+                                        >
+                                            🏅 牌子({b50?.unlockedPlates?.length || 0})
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAccountOpen(true)}
+                                            className="py-2 px-1.5 hover:bg-slate-50 text-slate-800 text-[11px] font-black transition cursor-pointer"
+                                        >
+                                            ⚙ 同步/账号
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {!isRealTimetable && (
+                            <div className={`px-3 pb-1.5 ${nativeApp ? '' : 'lg:p-0'}`}>
+                                <button
+                                    type="button"
+                                    onClick={() => setAccountOpen(true)}
+                                    className="w-full rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-black text-amber-800 text-center hover:bg-amber-100 transition cursor-pointer"
+                                >
+                                    尚未同步本学期课表 · 点此刷新
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Web 桌面端专属：纯色几何周概览 */}
+                        {!nativeApp && (
+                            <div className="hidden lg:block rounded-lg overflow-hidden flat-card bg-white">
+                                <div className="px-3 py-1.5 bg-slate-800 text-white flex items-center justify-between">
+                                    <span className="text-[11px] font-black tracking-wider">
+                                        {effectiveWeek === 0 ? 'ALL WEEKS' : `第 ${effectiveWeek} 周`} · 跑图概览
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                        {weekRangeText && (
+                                            <span className="text-[10px] font-mono text-slate-300">{weekRangeText}</span>
+                                        )}
+                                        {firstExamWeek && effectiveWeek !== firstExamWeek ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => selectWeek(firstExamWeek)}
+                                                className="px-1.5 py-0.5 rounded-sm bg-rose-600 hover:bg-rose-500 text-white text-[9.5px] font-black cursor-pointer transition"
+                                            >
+                                                🔥 第{firstExamWeek}周期末 ›
+                                            </button>
+                                        ) : (
+                                            <span className="px-1.5 py-0.5 rounded-sm bg-[#facc15] text-slate-900 text-[9.5px] font-black">
+                                                {weekPhaseLabel}
                                             </span>
                                         )}
                                     </div>
-                                    <div className={`mt-1 text-[42px] leading-none font-black font-mono bg-clip-text text-transparent ${
-                                        dark
-                                            ? 'bg-gradient-to-r from-amber-300 via-pink-400 to-sky-400'
-                                            : 'bg-gradient-to-r from-amber-500 via-pink-500 to-indigo-600'
+                                </div>
+                                {/* 平行四边形斜切遥测数据条（区别于普通表格格子） */}
+                                <div className="relative overflow-hidden bg-[#eef2ff] grid grid-cols-3 text-center">
+                                    <div className="py-2.5 bg-[#eef2ff]">
+                                        <div className="text-[9.5px] font-bold text-indigo-700">总里程</div>
+                                        <div className="text-base font-black italic font-mono text-slate-900">{(weekTotalCourses * 2).toFixed(1)}<span className="text-[10px] not-italic ml-0.5">km</span></div>
+                                    </div>
+                                    <div className="relative py-2.5 bg-[#ecfdf5] -skew-x-12 mx-[-4px] border-x-2 border-white">
+                                        <div className="skew-x-12">
+                                            <div className="text-[9.5px] font-bold text-emerald-700">完走进度</div>
+                                            <div className="text-base font-black italic font-mono text-slate-900">{weekClearedCourses}/{weekTotalCourses}</div>
+                                        </div>
+                                    </div>
+                                    <div className="py-2.5 bg-[#fff1f2]">
+                                        <div className="text-[9.5px] font-bold text-rose-700">待通课题曲</div>
+                                        <div className="text-base font-black italic font-mono text-slate-900">{weekPendingChallenges}<span className="text-[10px] not-italic ml-0.5">曲</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Web 桌面端专属：本周课题曲清单（自动伸展与右栏底部平齐，高亮当前选中项） */}
+                        {!nativeApp && (
+                            <div className="hidden lg:flex lg:flex-1 lg:flex-col lg:min-h-0 rounded-lg overflow-hidden flat-card bg-white">
+                                <div className="shrink-0 px-3 py-1.5 bg-slate-800 text-white flex items-center justify-between">
+                                    <span className="text-[11px] font-black tracking-wider">本周课题曲清单</span>
+                                    <span className="px-1.5 py-0.5 rounded-sm bg-[#f43f5e] text-white text-[9.5px] font-black">
+                                        {weekChallengeList.length > 0 ? `${weekChallengeList.length} 曲` : 'CLEAR'}
+                                    </span>
+                                </div>
+                                {weekChallengeList.length === 0 ? (
+                                    <div className="flex-1 flex items-center justify-center py-6 text-center text-[11px] font-bold text-slate-400">
+                                        ☕ 本周无待交作业或测验，顺风巡航！
+                                    </div>
+                                ) : (
+                                    <div className="relative flex-1 min-h-[140px]">
+                                        <div className="absolute inset-0 divide-y divide-slate-100 overflow-y-auto">
+                                        {weekChallengeList.map((item) => {
+                                            const done = item.course.status === 'clear';
+                                            const curDay = areas[activeDayIdx];
+                                            const curDefIdx = curDay ? Math.max(0, curDay.courses.findIndex(c => c.status === 'now')) : 0;
+                                            const curSelIdx = curDay ? Math.min(selectedNodeByDay[curDay.id] ?? curDefIdx, Math.max(0, curDay.courses.length - 1)) : 0;
+                                            const isCurrentActive = item.dayIdx === activeDayIdx && item.courseIdx === curSelIdx;
+                                            return (
+                                                <button
+                                                    key={`${item.dayId}_${item.course.id}`}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelectedNodeByDay(prev => ({ ...prev, [item.dayId]: item.courseIdx }));
+                                                        scrollToDay(item.dayIdx, true);
+                                                    }}
+                                                    className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition cursor-pointer border-l-[3px] ${
+                                                        isCurrentActive
+                                                            ? 'border-l-[#4f46e5] bg-indigo-50/80'
+                                                            : done
+                                                                ? 'border-l-transparent bg-emerald-50/50 opacity-75 hover:opacity-100'
+                                                                : 'border-l-transparent bg-white hover:bg-slate-50'
+                                                    }`}
+                                                >
+                                                    <div className="min-w-0">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className={`shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-sm text-[9px] font-black text-white ${
+                                                                item.course.isBoss
+                                                                    ? 'bg-rose-600'
+                                                                    : item.course.challengeType === 'quiz'
+                                                                        ? 'bg-rose-500'
+                                                                        : 'bg-[#db2777]'
+                                                            }`}>
+                                                                {item.course.isBoss ? '期末' : item.course.challengeType === 'quiz' ? '测验' : '作业'}
+                                                            </span>
+                                                            <span className="text-xs font-black text-slate-900 truncate">{item.course.name}</span>
+                                                        </div>
+                                                        <div className="text-[10px] font-semibold text-slate-500 truncate mt-0.5">
+                                                            {item.day} {item.course.isBoss ? item.course.time : `${item.course.slot}节`} · {item.course.challengeText.replace(/^(?:🧪|📝|☕|🔥)\s*/u, '')}
+                                                        </div>
+                                                    </div>
+                                                    <span className={`shrink-0 text-[10px] font-black ${
+                                                        isCurrentActive
+                                                            ? 'text-[#4f46e5]'
+                                                            : done
+                                                                ? 'text-emerald-600'
+                                                                : 'text-rose-500'
+                                                    }`}>
+                                                        {isCurrentActive ? '当前' : done ? '已通 ✓' : '前往 ›'}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </aside>
+
+                    {/* 右栏 / 移动端主体：21:9 全面屏自动舒展占满 100dvh 无需多余滑动 */}
+                    <section className="flex-1 min-w-0 flex flex-col justify-between lg:justify-start">
+                        <div className={`px-2.5 pb-1.5 shrink-0 ${nativeApp ? '' : 'lg:px-0 lg:pb-2'}`}>
+                            <div className="rounded-xl overflow-hidden flat-card bg-white">
+                                {/* 非对称斜切双翼街机顶幅：左 68% 薄荷绿主标 + 右 32% 深蓝斜切副标翼 */}
+                                <div className="relative bg-[#10b981] flex items-stretch overflow-hidden">
+                                    <div className="pointer-events-none absolute left-3 top-0 bottom-0 w-3 bg-[#34d399] -skew-x-12 opacity-60" />
+                                    <div className="pointer-events-none absolute left-8 top-0 bottom-0 w-1.5 bg-white/30 -skew-x-12" />
+                                    <div className="relative z-10 flex-1 pl-4 lg:pl-6 pr-2 py-1.5 lg:py-2.5 flex items-center gap-2">
+                                        <span className="text-lg lg:text-2xl font-black italic tracking-wider text-white arcade-stroke leading-none">
+                                            AREA SELECT
+                                        </span>
+                                    </div>
+                                    <div className="relative z-10 shrink-0 w-[138px] lg:w-[220px] pl-6 pr-3 lg:pr-5 bg-slate-900 cut-wing-right flex flex-col items-end justify-center">
+                                        <span className="text-[9.5px] lg:text-[11px] font-black tracking-[0.2em] text-[#34d399] leading-tight">
+                                            选择课表区域
+                                        </span>
+                                        <span className="hidden lg:block text-[9.5px] font-mono font-bold text-slate-400 leading-tight mt-0.5">
+                                            {effectiveWeek === 0 ? 'ALL WEEKS' : `WEEK ${String(effectiveWeek).padStart(2, '0')} · ${weekRangeText}`}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                {isBossWeek && (
+                                    <div className="hazard-stripe px-2.5 py-1 flex items-center justify-center gap-1.5 text-white overflow-hidden">
+                                        <span className="shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-sm bg-black/85 text-[#fde047] text-[9.5px] font-black tracking-wider">
+                                            ⚠ PERFECT CHALLENGE
+                                        </span>
+                                        <span className="truncate text-[9.5px] sm:text-[10.5px] font-black">
+                                            期末魔王周 · LIFE ≥ 1 完走通关
+                                        </span>
+                                    </div>
+                                )}
+
+                                {/* 周次快速切换条 */}
+                                <div className="px-2 py-1.5 bg-[#f8fafc] border-y border-slate-200 flex items-center justify-between gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => stepWeek(-1)}
+                                        disabled={effectiveWeek === 1}
+                                        aria-label="上一周"
+                                        className="px-2.5 py-1 rounded bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-black disabled:opacity-40 cursor-pointer transition"
+                                    >
+                                        ‹ 上周
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setWeekModalOpen(true)}
+                                        className="flex-1 min-w-0 px-2.5 py-1 rounded bg-white hover:bg-slate-50 border border-slate-300 flex items-center justify-center gap-1.5 cursor-pointer transition"
+                                    >
+                                        <span className="text-xs font-black text-slate-800 truncate">
+                                            {effectiveWeek === 0 ? '全学期汇总' : `第 ${effectiveWeek} 周`}
+                                        </span>
+                                        {effectiveWeek > 0 && (
+                                            <span className="text-[10px] font-mono font-bold text-slate-500 hidden sm:inline">
+                                                {weekRangeText}
+                                            </span>
+                                        )}
+                                        <span className={`shrink-0 px-1.5 py-0.5 rounded-sm text-[9px] font-black text-white ${
+                                            effectiveWeek === 0
+                                                ? 'bg-[#4f46e5]'
+                                                : weekRelation === 'current'
+                                                    ? 'bg-[#10b981]'
+                                                    : weekRelation === 'past'
+                                                        ? 'bg-slate-500'
+                                                        : 'bg-[#f43f5e]'
+                                        }`}>
+                                            {effectiveWeek === 0
+                                                ? '全周'
+                                                : weekRelation === 'current'
+                                                    ? '本周'
+                                                    : weekRelation === 'past'
+                                                        ? '已完走'
+                                                        : '未开始'}
+                                        </span>
+                                    </button>
+
+                                    <div className="flex items-center gap-1">
+                                        {effectiveWeek !== currentWeek && (
+                                            <button
+                                                type="button"
+                                                onClick={() => selectWeek(currentWeek)}
+                                                className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[#4f46e5] text-[10px] font-black cursor-pointer transition"
+                                            >
+                                                回本周
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => stepWeek(1)}
+                                            disabled={effectiveWeek >= maxWeeks}
+                                            aria-label="下一周"
+                                            className="px-2.5 py-1 rounded bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-black disabled:opacity-40 cursor-pointer transition"
+                                        >
+                                            下周 ›
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* 7 日切换滑块条（桌面端两侧内嵌 ‹/› 快捷切天键，与下方内容严格左右对齐） */}
+                                <div className="relative px-2 py-1.5 bg-white flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => scrollToDay(activeDayIdx - 1)}
+                                        aria-label="上一天"
+                                        title="上一天 (←)"
+                                        className="hidden lg:flex shrink-0 w-7 h-7 rounded border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 hover:text-[#4f46e5] text-slate-600 items-center justify-center text-sm font-black cursor-pointer transition"
+                                    >
+                                        ‹
+                                    </button>
+                                    <div className="relative flex-1 grid grid-cols-7">
+                                        <div
+                                            className="pointer-events-none absolute inset-y-0 left-0 rounded-md bg-[#4f46e5]"
+                                            style={{
+                                                width: `${100 / Math.max(1, areas.length)}%`,
+                                                transform: `translate3d(${activeDayIdx * 100}%, 0, 0)`,
+                                                transition: 'transform 360ms cubic-bezier(0.25, 1, 0.5, 1)',
+                                                willChange: 'transform',
+                                            }}
+                                        />
+                                        {areas.map((day, idx) => {
+                                            const isActive = idx === activeDayIdx;
+                                            const pend = day.courses.filter(x => isChallenge(x) && x.status !== 'clear').length;
+                                            return (
+                                                <button
+                                                    key={day.id}
+                                                    type="button"
+                                                    ref={(el) => { dayBtnRefs.current[idx] = el; }}
+                                                    onClick={() => scrollToDay(idx, true)}
+                                                    className="relative z-10 py-1.5 text-xs font-black flex items-center justify-center gap-1 cursor-pointer focus:outline-none rounded-md hover:bg-slate-100/60 transition-colors"
+                                                >
+                                                    <span
+                                                        className={`day-btn-label inline-block ${isActive ? 'text-white' : 'text-slate-700'}`}
+                                                        style={{ transform: isActive ? 'scale(1.12)' : 'scale(1)' }}
+                                                    >
+                                                        {day.short}
+                                                    </span>
+                                                    {pend > 0 && <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => scrollToDay(activeDayIdx + 1)}
+                                        aria-label="下一天"
+                                        title="下一天 (→)"
+                                        className="hidden lg:flex shrink-0 w-7 h-7 rounded border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 hover:text-[#4f46e5] text-slate-600 items-center justify-center text-sm font-black cursor-pointer transition"
+                                    >
+                                        ›
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                {/* 5. 7 日区域内容（手机端在 21:9 长屏下自动居中舒展、紧贴无留白，桌面端与 AREA SELECT 严格左右平齐） */}
+                <div className={`relative pt-1 pb-1.5 my-auto lg:my-0 ${nativeApp ? '' : 'lg:px-0 lg:pt-1 lg:pb-0'}`}>
+                    {/* 安卓/移动端专属：左右悬浮切天按键（位于轨道卡片与下方详情页签交界处，零遮挡） */}
+                    <button
+                        type="button"
+                        onClick={() => scrollToDay(activeDayIdx - 1)}
+                        aria-label="上一天"
+                        className={`${nativeApp ? 'flex' : 'flex lg:hidden'} absolute left-0.5 top-[184px] z-30 w-8 h-9 rounded-r-xl rounded-l-md bg-[#4f46e5]/90 active:bg-[#4338ca] text-white border border-indigo-400/50 shadow-md items-center justify-center text-sm font-black cursor-pointer transition`}
+                    >
+                        ◀
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => scrollToDay(activeDayIdx + 1)}
+                        aria-label="下一天"
+                        className={`${nativeApp ? 'flex' : 'flex lg:hidden'} absolute right-0.5 top-[184px] z-30 w-8 h-9 rounded-l-xl rounded-r-md bg-[#4f46e5]/90 active:bg-[#4338ca] text-white border border-indigo-400/50 shadow-md items-center justify-center text-sm font-black cursor-pointer transition`}
+                    >
+                        ▶
+                    </button>
+
+                    <div
+                        onMouseDown={handleMouseDown}
+                        onTouchStart={handleTouchStart}
+                        onTouchMove={handleTouchMove}
+                        onTouchEnd={handleTouchEnd}
+                        className={`overflow-hidden select-none lg:select-text ${isDragging ? 'cursor-grabbing' : 'cursor-grab lg:cursor-default'}`}
+                    >
+                        <div
+                            className="flex"
+                            style={{
+                                transform: `translate3d(calc(${-activeDayIdx * 100}% + ${dragX}px), 0, 0)`,
+                                transition: isDragging ? 'none' : 'transform 360ms cubic-bezier(0.25, 1, 0.5, 1)',
+                                willChange: 'transform',
+                            }}
+                        >
+                        {areas.map((d, dayIndex) => {
+                            const count = d.courses.length;
+                            const cleared = d.courses.filter(c => c.status === 'clear').length;
+                            const quizCnt = d.courses.filter(c => c.challengeType === 'quiz').length;
+                            const hwCnt = d.courses.filter(c => c.challengeType === 'hw').length;
+                            const arch = d.profile?.archetype || 'rest';
+                            const defaultIdx = Math.max(0, d.courses.findIndex(c => c.status === 'now'));
+                            const selIdx = count > 0 ? Math.min(selectedNodeByDay[d.id] ?? defaultIdx, count - 1) : 0;
+                            const active = count > 0 ? d.courses[selIdx] : null;
+                            const trackLayout = computeDayTrackLayout(d.courses, dayIndex, weekRelation);
+                            const progressPct = (count > 0 && cleared === count)
+                                ? 100
+                                : trackLayout.progressPct;
+                            const isFinishedTrack = count > 0 && (progressPct >= 100 || cleared === count);
+
+                            return (
+                                <div key={d.id} className={`w-full shrink-0 ${nativeApp ? 'px-2.5' : 'px-2.5 lg:px-0'}`}>
+                                <article
+                                    data-slide={dayIndex}
+                                    className="w-full space-y-1.5 lg:space-y-2.5"
+                                >
+                                    {/* 宽银幕斜切景框：无重复耳标，右侧斜切深色 HUD 遥测翼显示里程与难度等级 */}
+                                    <div className={`relative rounded-xl overflow-hidden border border-slate-300 shadow-sm flex items-stretch text-white bg-slate-900 ${
+                                        nativeApp ? 'h-[78px]' : 'h-[78px] lg:h-[124px]'
                                     }`}>
-                                        {b50.totalRating}
+                                        <svg
+                                            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                                            viewBox="0 0 420 110"
+                                            preserveAspectRatio="none"
+                                            dangerouslySetInnerHTML={{ __html: renderAreaSceneSvg(arch, d.id, d.sceneVariant) }}
+                                        />
+                                        <div
+                                            className="absolute inset-0 pointer-events-none"
+                                            style={{ background: 'linear-gradient(90deg, rgba(10,14,28,0.92) 0%, rgba(10,14,28,0.78) 58%, rgba(10,14,28,0.25) 100%)' }}
+                                        />
+                                        {/* 左侧宽银幕主信息 */}
+                                        <div className="relative z-10 flex-1 min-w-0 p-2 lg:p-3.5 flex flex-col justify-between">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="shrink-0 px-1.5 py-0.5 rounded-sm bg-white/15 border border-white/20 text-[9.5px] font-mono font-black">
+                                                    {d.day}{d.dateLabel ? ` ${d.dateLabel}` : ''}
+                                                </span>
+                                                <span className="font-black text-sm lg:text-base truncate drop-shadow">{d.areaName}</span>
+                                            </div>
+                                            <p className="text-[10px] lg:text-[11px] leading-snug text-slate-100/95 font-medium line-clamp-1 lg:line-clamp-2 drop-shadow">
+                                                {d.story}
+                                            </p>
+                                            <div className="flex items-center gap-1">
+                                                {quizCnt > 0 && (
+                                                    <span className="px-1.5 py-0.5 rounded-sm bg-rose-600 text-[9.5px] font-black">
+                                                        🧪 {quizCnt}测验
+                                                    </span>
+                                                )}
+                                                {hwCnt > 0 && (
+                                                    <span className="px-1.5 py-0.5 rounded-sm bg-[#db2777] text-white text-[9.5px] font-black">
+                                                        📝 {hwCnt}作业
+                                                    </span>
+                                                )}
+                                                {count === 0 ? (
+                                                    <span className="px-1.5 py-0.5 rounded-sm bg-[#4f46e5] text-[9.5px] font-black">
+                                                        FREE DAY
+                                                    </span>
+                                                ) : (
+                                                    <span className="px-1.5 py-0.5 rounded-sm bg-slate-950/75 text-[9.5px] font-mono font-black">
+                                                        均定 {d.profile.avgLv}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        {/* 右侧斜切 HUD 遥测面板 */}
+                                        <div className="relative z-10 shrink-0 w-[108px] lg:w-[162px] pl-5 pr-2.5 lg:pr-3.5 py-2 lg:py-3 bg-slate-950/90 cut-wing-right flex flex-col items-end justify-between border-l-2 border-white/10">
+                                            <span
+                                                className="px-1.5 py-0.5 rounded-sm text-[8.5px] lg:text-[9.5px] font-mono font-black text-white leading-tight whitespace-nowrap"
+                                                style={{ background: d.badgeColor }}
+                                            >
+                                                <span className="lg:hidden">{String(d.tierLabel || '').split('·').pop()?.trim() || d.tierLabel}</span>
+                                                <span className="hidden lg:inline">{d.tierLabel}</span>
+                                            </span>
+                                            <div className="text-right">
+                                                <div
+                                                    className="text-lg lg:text-2xl font-black italic leading-none text-[#34d399]"
+                                                    style={{ fontFamily: '"Barlow", system-ui, sans-serif' }}
+                                                >
+                                                    {count > 0 ? d.totalKm.replace(' km', '') : '0.0'}
+                                                    <span className="text-[10px] lg:text-xs not-italic text-emerald-200 ml-0.5">km</span>
+                                                </div>
+                                                <div className="text-[9px] lg:text-[10px] font-mono font-bold text-slate-400 mt-0.5">
+                                                    {count > 0 ? `CLEAR ${cleared}/${count}` : 'REST DAY'}
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className={`mt-3 text-xs font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                        B30: {b50.b35Rating}（{b50.b35.length}/30） · B10: {b50.b15Rating}（{b50.b15.length}/10）
-                                    </div>
-                                    <div className={`mt-1.5 text-[13px] font-semibold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
-                                        GPA {Number(b50.gpa || 0).toFixed(2)} · {b50.totalCredit} 学分 · 均分 {b50.avgScore.toFixed(2)}
-                                    </div>
-                                </>
+
+                                    {count === 0 ? (
+                                        <div className="rounded-lg border-2 border-dashed border-slate-300 bg-white text-slate-900 py-7 lg:min-h-[346px] lg:flex lg:flex-col lg:items-center lg:justify-center text-center space-y-2 shadow-sm">
+                                            <div className="text-3xl">☕</div>
+                                            <div className="text-sm font-black">今日无排课 · 0.0 km</div>
+                                            <div className="text-xs font-semibold text-slate-500">今日为自由休整圣域，安心去机厅出勤！</div>
+                                            <button
+                                                type="button"
+                                                onClick={() => openAddModalForDay(d.id)}
+                                                className="flat-btn mt-1 px-4 py-1.5 rounded bg-[#10b981] hover:bg-emerald-400 text-white text-xs font-black cursor-pointer"
+                                            >
+                                                ＋ 给{d.day}自由添加一门课
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <>
+                                            {/* 双切角街机仪表盘轨道舱 + 箭头形 START/GOAL + 舞萌八边形音符节点 */}
+                                            <div className="p-[1.5px] bg-slate-300/90 hud-chamfer shadow-sm">
+                                            <div className="hud-chamfer p-2 lg:p-3 bg-white">
+                                                <div className="flex items-center justify-between text-[9.5px] lg:text-[10px] font-black mb-1.5 lg:mb-2">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="pl-2 pr-3 py-0.5 bg-[#4f46e5] text-white chevron-start">START</span>
+                                                        <span className="font-mono text-[9.5px] text-slate-500 font-bold">{trackLayout.startLabel}</span>
+                                                    </div>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="font-mono text-[9.5px] text-slate-500 font-bold">{trackLayout.endLabel}</span>
+                                                        <span className={`pl-3 pr-2 py-0.5 text-white chevron-goal ${isFinishedTrack ? 'bg-[#10b981]' : 'bg-[#f43f5e]'}`}>
+                                                            {isFinishedTrack ? 'GOAL ✓' : 'GOAL'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div className={`relative ${nativeApp ? 'h-[68px]' : 'h-[68px] lg:h-[94px]'}`}>
+                                                    {/* 轨道底条 + 实时时间进度 + 每门课/考试的真实占据时段变色 */}
+                                                    <div className="absolute left-2 right-2 bottom-2 h-2 rounded-full track-road border border-amber-400/70 overflow-hidden">
+                                                        <div
+                                                            className="h-full bg-[#10b981] transition-all duration-500"
+                                                            style={{ width: `${progressPct.toFixed(1)}%` }}
+                                                        />
+                                                        {trackLayout.nodes.map((node, idx) => {
+                                                            const c = d.courses[idx];
+                                                            if (!c) return null;
+                                                            const isSelSeg = idx === selIdx;
+                                                            return (
+                                                                <button
+                                                                    key={`seg_${c.id}`}
+                                                                    type="button"
+                                                                    title={`${c.name} (${c.time})`}
+                                                                    onClick={() => setSelectedNodeByDay(prev => ({ ...prev, [d.id]: idx }))}
+                                                                    className={`absolute inset-y-0 z-10 border-x border-white/80 cursor-pointer transition-opacity ${isSelSeg ? 'opacity-100 ring-1 ring-slate-900/70' : 'opacity-85 hover:opacity-100'}`}
+                                                                    style={{
+                                                                        left: `${node.startPct.toFixed(2)}%`,
+                                                                        width: `${Math.max(2, node.endPct - node.startPct).toFixed(2)}%`,
+                                                                        backgroundColor: node.segColor,
+                                                                    }}
+                                                                />
+                                                            );
+                                                        })}
+                                                    </div>
+                                                    {/* 当前时刻指示点 */}
+                                                    <div
+                                                        className="absolute bottom-[4px] z-20 -translate-x-1/2 transition-all duration-500 pointer-events-none"
+                                                        style={{ left: `calc(8px + (100% - 16px) * ${(progressPct / 100).toFixed(4)})` }}
+                                                    >
+                                                        <div
+                                                            className={`w-3.5 h-3.5 rounded-full border-2 border-white shadow ${
+                                                                isFinishedTrack
+                                                                    ? 'bg-[#10b981]'
+                                                                    : d.isToday
+                                                                        ? 'bg-[#f43f5e]'
+                                                                        : 'bg-slate-400'
+                                                            }`}
+                                                        />
+                                                    </div>
+                                                    {/* 按真实时间点定位的课程/考试方块（手机端 36px + 清晰路牌杆留白） */}
+                                                    {d.courses.map((c, idx) => {
+                                                        const nodePos = trackLayout.nodes[idx];
+                                                        if (!nodePos) return null;
+                                                        const isSel = idx === selIdx;
+                                                        const jUrl = jacketMap[c.id] || '';
+                                                        const ringCls = c.isBoss && c.status !== 'clear'
+                                                            ? 'border-rose-500 boss-pulse'
+                                                            : c.status === 'now'
+                                                                ? 'border-rose-500'
+                                                                : c.status === 'clear'
+                                                                    ? 'border-[#10b981]'
+                                                                    : c.challengeType === 'hw'
+                                                                        ? 'border-[#db2777]'
+                                                                        : c.challengeType === 'quiz'
+                                                                            ? 'border-rose-500'
+                                                                            : 'border-slate-300';
+                                                        const selRingCls = c.isBoss || c.challengeType === 'quiz'
+                                                            ? 'ring-rose-500'
+                                                            : c.challengeType === 'hw'
+                                                                ? 'ring-[#db2777]'
+                                                                : c.status === 'clear'
+                                                                    ? 'ring-[#10b981]'
+                                                                    : 'ring-[#4f46e5]';
+                                                        const tag = c.isBoss
+                                                            ? '魔王'
+                                                            : c.challengeType === 'quiz'
+                                                                ? '测验'
+                                                                : c.challengeType === 'hw'
+                                                                    ? '作业'
+                                                                    : '';
+                                                        const nodeRemLife = c.isBoss ? getRemainingLife(c) : 0;
+                                                        return (
+                                                            <button
+                                                                key={c.id}
+                                                                type="button"
+                                                                onClick={() => setSelectedNodeByDay(prev => ({ ...prev, [d.id]: idx }))}
+                                                                className={`group absolute bottom-[16px] -translate-x-1/2 flex flex-col items-center cursor-pointer focus:outline-none ${isSel ? 'z-20' : 'z-10 hover:z-30'}`}
+                                                                style={{ left: `calc(8px + (100% - 16px) * ${(nodePos.nodePct / 100).toFixed(4)})` }}
+                                                            >
+                                                                {/* 桌面端零延迟悬停速览浮层（不打扰手机端） */}
+                                                                <div className="hidden lg:block pointer-events-none absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-120 z-40 whitespace-nowrap">
+                                                                    <div className="px-2.5 py-1 rounded bg-slate-900 text-white text-[10.5px] font-bold shadow-md border border-slate-700 text-left">
+                                                                        <div className="font-black text-white leading-tight">{c.name}</div>
+                                                                        <div className="text-[9.5px] font-mono text-slate-300 leading-tight mt-0.5">
+                                                                            {c.time}{c.room ? ` · ${c.room}` : ''}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                {c.status === 'now' && (
+                                                                    <span className="runner-bob mb-0.5 px-1 bg-rose-600 text-white text-[8px] lg:text-[9px] font-black leading-tight">
+                                                                        NOW
+                                                                    </span>
+                                                                )}
+                                                                {/* 现代圆角矩形课程节点 */}
+                                                                <div
+                                                                    className={`rounded-md border-[1.5px] ${
+                                                                        nativeApp ? 'w-[36px] h-[36px]' : 'w-[36px] h-[36px] lg:w-[62px] lg:h-[62px]'
+                                                                    } ${ringCls} ${
+                                                                        isSel ? `scale-105 shadow-md ring-2 ring-offset-1 ${selRingCls}` : 'shadow-sm lg:hover:-translate-y-0.5 lg:hover:shadow'
+                                                                    } transition relative overflow-hidden bg-white`}
+                                                                >
+                                                                    {c.status !== 'clear' ? (
+                                                                        <div className={`w-full h-full ${c.isBoss ? 'bg-slate-950' : c.status === 'now' ? 'bg-rose-50' : 'bg-white'} flex flex-col items-center justify-center`}>
+                                                                            <span className={`text-[18px] lg:text-[28px] font-black leading-none ${c.isBoss || c.status === 'now' ? 'q-mark-now' : 'q-mark-locked'}`}>
+                                                                                ?
+                                                                            </span>
+                                                                            <span className={`text-[7.5px] lg:text-[9px] font-black leading-none mt-0.5 ${c.isBoss ? 'text-[#facc15]' : 'text-slate-900'}`}>
+                                                                                {c.isBoss ? `♥${nodeRemLife}` : c.slot}
+                                                                            </span>
+                                                                        </div>
+                                                                    ) : (
+                                                                        <>
+                                                                            {jUrl && <img src={jUrl} alt={c.name} className="w-full h-full object-cover" />}
+                                                                            <span className="absolute bottom-0 inset-x-0 bg-slate-950/85 text-white text-[7.5px] lg:text-[9px] font-black text-center leading-tight py-0.5">
+                                                                                {c.slot}
+                                                                            </span>
+                                                                        </>
+                                                                    )}
+                                                                    {c.status === 'clear' && (
+                                                                        <span className="absolute top-0 right-0 px-0.5 lg:px-1 bg-[#10b981] text-white text-[7.5px] lg:text-[9px] font-black leading-tight">
+                                                                            ✓
+                                                                        </span>
+                                                                    )}
+                                                                    {tag && (
+                                                                        <span className={`absolute top-0 left-0 px-0.5 lg:px-1 ${
+                                                                            c.isBoss
+                                                                                ? 'bg-rose-600'
+                                                                                : c.challengeType === 'quiz'
+                                                                                    ? 'bg-rose-600'
+                                                                                    : 'bg-[#db2777]'
+                                                                        } text-white text-[7px] lg:text-[8px] font-black leading-tight`}>
+                                                                            {tag}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className={`w-[1.5px] h-2.5 lg:h-2 transition-colors ${isSel ? 'bg-slate-800' : 'bg-slate-400'}`} />
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                                {/* 真实时间刻度尺 */}
+                                                <div className="relative h-3.5 mx-2 mt-0.5 select-none pointer-events-none">
+                                                    {trackLayout.ticks.map((tk) => (
+                                                        <div
+                                                            key={tk.label}
+                                                            className="absolute top-0 flex flex-col items-center -translate-x-1/2"
+                                                            style={{ left: `${tk.pct.toFixed(2)}%` }}
+                                                        >
+                                                            <span className="w-px h-1 bg-slate-300" />
+                                                            <span className="text-[8.5px] font-mono font-bold text-slate-400 leading-none mt-0.5">
+                                                                {tk.label}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                </div>
+                                            </div>
+
+                                            {active && (() => {
+                                                const isBoss = Boolean(active.isBoss);
+                                                const remLife = isBoss ? getRemainingLife(active) : 0;
+                                                const maxLife = isBoss ? active.bossMaxLife : 1;
+
+                                                return (
+                                                    <CourseDetailTabCard
+                                                        key={active.id}
+                                                        course={active}
+                                                        jacketUrl={jacketMap[active.id] || ''}
+                                                        remLife={remLife}
+                                                        maxLife={maxLife}
+                                                        onDelete={() => handleDeleteCourse(d.id, active.id, active.isCustom)}
+                                                        onComplete={() => handleCompleteCourse(d, active)}
+                                                    />
+                                                );
+                                            })()}
+                                        </>
+                                    )}
+                                </article>
+                                </div>
+                            );
+                        })}
+                        </div>
+                    </div>
+                </div>
+
+                {/* 移动端专属：超紧凑本周概览 + 下一条待通课题曲（双行 56px，确保真机一屏免翻完整可见） */}
+                <div className={`${nativeApp ? 'block' : 'lg:hidden'} px-2.5 pt-0.5 pb-1.5`}>
+                    <div className="rounded-lg overflow-hidden flat-card bg-white">
+                        {/* 第 1 行：里程 / 完走 / 待通 + 期末周一键直达 */}
+                        <div className="px-2.5 py-1.5 bg-slate-800 text-white flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-[10px] font-mono font-black min-w-0 truncate">
+                                <span className="text-indigo-200">{(weekTotalCourses * 2).toFixed(1)}km</span>
+                                <span className="text-slate-500">·</span>
+                                <span className="text-emerald-300">完走 {weekClearedCourses}/{weekTotalCourses}</span>
+                                <span className="text-slate-500">·</span>
+                                <span className="text-rose-300">待通 {weekPendingChallenges}曲</span>
+                            </div>
+                            {firstExamWeek && effectiveWeek !== firstExamWeek ? (
+                                <button
+                                    type="button"
+                                    onClick={() => selectWeek(firstExamWeek)}
+                                    className="shrink-0 px-1.5 py-0.5 rounded-sm bg-rose-600 active:bg-rose-500 text-white text-[9px] font-black cursor-pointer"
+                                >
+                                    🔥 第{firstExamWeek}周期末 ›
+                                </button>
                             ) : (
-                                <>
-                                    <div className={`text-[15px] font-bold ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
-                                        欢迎使用
-                                    </div>
-                                    <div className={`mt-1.5 text-[30px] font-black tracking-wide ${dark ? 'text-[#5b6078]' : 'text-slate-400'}`}>
-                                        请先登录
-                                    </div>
-                                    <div className={`mt-2 text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                        登录获取教务成绩QwQ
-                                    </div>
-                                </>
+                                <span className="shrink-0 px-1.5 py-0.5 rounded-sm bg-[#facc15] text-slate-900 text-[9px] font-black">
+                                    {weekPhaseLabel}
+                                </span>
                             )}
                         </div>
-                    </section>
-
-                    {/* 主按钮区 */}
-                    {report ? (
-                        <div className="space-y-3">
-                            <Link
-                                href="/b50"
-                                className={`block w-full text-center rounded-full py-3.5 text-[16px] font-bold text-white bg-gradient-to-r from-[#4b4fb8] via-[#5c5ad4] to-[#6366f1] shadow-lg hover:opacity-95 transition ${
-                                    dark ? 'shadow-indigo-900/40' : 'shadow-indigo-300/60'
-                                }`}
-                            >
-                                生成 / 查看 B40 成绩图
-                            </Link>
-
-                            {/* 移自 /b50 的设置入口 */}
-                            <div className="grid grid-cols-3 gap-2">
+                        {/* 第 2 行：仅展示下一条最紧急待通课题曲（点一下直达） */}
+                        {(() => {
+                            const nextItem = weekChallengeList.find(it => it.course.status !== 'clear') || weekChallengeList[0];
+                            if (!nextItem) {
+                                return (
+                                    <div className="px-2.5 py-1 text-center text-[10px] font-bold text-slate-400">
+                                        ☕ 本周无待交作业或测验 · 顺风巡航
+                                    </div>
+                                );
+                            }
+                            const done = nextItem.course.status === 'clear';
+                            return (
                                 <button
-                                    onClick={() => setDressOpen(true)}
-                                    className={`rounded-xl py-2.5 px-2 text-xs font-bold border transition ${
-                                        dark
-                                            ? 'bg-[#20212b] border-[#313347] text-indigo-200 hover:bg-[#2a2c3a]'
-                                            : 'bg-white border-slate-200 text-indigo-700 hover:bg-indigo-50'
-                                    }`}
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectedNodeByDay(prev => ({ ...prev, [nextItem.dayId]: nextItem.courseIdx }));
+                                        scrollToDay(nextItem.dayIdx, true);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 bg-white active:bg-slate-50 cursor-pointer"
                                 >
-                                    姓名框 / 头像
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className={`shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-sm text-[8.5px] font-black text-white ${
+                                            nextItem.course.isBoss
+                                                ? 'bg-rose-600'
+                                                : nextItem.course.challengeType === 'quiz'
+                                                    ? 'bg-rose-500'
+                                                    : 'bg-[#db2777]'
+                                        }`}>
+                                            {nextItem.course.isBoss ? '期末' : nextItem.course.challengeType === 'quiz' ? '测验' : '作业'}
+                                        </span>
+                                        <span className="text-[11px] font-black text-slate-900 truncate">{nextItem.course.name}</span>
+                                        <span className="shrink-0 text-[9.5px] font-mono font-bold text-slate-400">
+                                            {nextItem.day}
+                                        </span>
+                                    </div>
+                                    <span className={`shrink-0 text-[9.5px] font-black ${done ? 'text-emerald-600' : 'text-rose-500'}`}>
+                                        {done ? '已通 ✓' : weekChallengeList.length > 1 ? `1/${weekChallengeList.length} 前往 ›` : '前往 ›'}
+                                    </span>
                                 </button>
-                                <button
-                                    onClick={() => setChallengeOpen(true)}
-                                    className={`rounded-xl py-2.5 px-2 text-xs font-bold border transition ${
-                                        dark
-                                            ? 'bg-[#20212b] border-[#313347] text-indigo-200 hover:bg-[#2a2c3a]'
-                                            : 'bg-white border-slate-200 text-indigo-700 hover:bg-indigo-50'
-                                    }`}
-                                >
-                                    佩戴牌子 ({b50?.unlockedPlates?.length || 0})
-                                </button>
-                                <button
-                                    onClick={() => setCourseTuneOpen(true)}
-                                    className={`rounded-xl py-2.5 px-2 text-xs font-bold border transition ${
-                                        dark
-                                            ? 'bg-[#20212b] border-[#313347] text-indigo-200 hover:bg-[#2a2c3a]'
-                                            : 'bg-white border-slate-200 text-indigo-700 hover:bg-indigo-50'
-                                    }`}
-                                >
-                                    倍率 / FC
-                                </button>
-                            </div>
-
-                            <div className={`grid grid-cols-2 gap-3 pt-3 border-t ${dark ? 'border-[#2e3040]' : 'border-slate-200'}`}>
-                                <button
-                                    onClick={handleRefreshGrades}
-                                    disabled={refreshing}
-                                    className={`rounded-full py-2.5 text-sm font-semibold border transition disabled:opacity-50 ${
-                                        dark
-                                            ? 'bg-[#20212b] border-[#313347] text-slate-200 hover:bg-[#2a2c3a]'
-                                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                                    }`}
-                                >
-                                    {refreshing ? '正在拉取…' : (refreshMsg || '重新拉取成绩')}
-                                </button>
-                                <button
-                                    onClick={handleLogout}
-                                    className={`rounded-full py-2.5 text-sm font-semibold border transition ${
-                                        dark
-                                            ? 'bg-[#20212b] border-[#313347] text-rose-400 hover:bg-rose-500/10'
-                                            : 'bg-white border-slate-200 text-rose-600 hover:bg-rose-50'
-                                    }`}
-                                >
-                                    退出登录
-                                </button>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="space-y-3">
-                            <Link
-                                href="/login"
-                                className={`block w-full text-center rounded-full py-3.5 text-[17px] font-bold text-white bg-gradient-to-r from-[#3f4499] to-[#4e53b8] shadow-lg hover:brightness-110 transition ${
-                                    dark ? 'shadow-indigo-950/50' : 'shadow-indigo-300/60'
-                                }`}
-                            >
-                                点击登录
-                            </Link>
-                        </div>
-                    )}
+                            );
+                        })()}
+                    </div>
                 </div>
-            </main>
+                    </section>
+                </div>
+            </div>
 
-            {/* 段位课题 & 佩戴牌子弹窗 */}
-            {challengeOpen && b50 && (
-                <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className={`w-full max-w-[600px] max-h-[84vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${
-                        dark ? 'bg-[#20212b] border-[#313347] text-slate-100' : 'bg-white border-slate-200 text-slate-800'
-                    }`}>
-                        <div className={`px-5 py-3.5 flex items-center justify-between border-b ${
-                            dark ? 'border-[#2e3040]' : 'border-slate-200'
-                        }`}>
+            {/* 1~20 教学周网格选择弹窗 */}
+            {weekModalOpen && (
+                <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3">
+                    <div className="reward-pop w-full max-w-[390px] flat-card bg-white text-slate-900 overflow-hidden">
+                        <div className="bg-slate-900 text-white px-4 py-2.5 border-b-2 border-slate-900 flex items-center justify-between">
                             <div>
-                                <h3 className="font-black text-base">段位认定 &amp; 佩戴牌子</h3>
-                                <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                    当前最高段位：{b50.dan.label} · 已解锁 {b50.unlockedPlates.length}/{b50.plates.length} 枚牌子（计入待修课程）
-                                </p>
+                                <div className="font-black text-xs tracking-wide">📅 选择教学周</div>
+                                <div className="text-[10px] text-[#facc15] font-mono">
+                                    当前第 {currentWeek} 周 · {weekRangeText}
+                                </div>
                             </div>
                             <button
-                                onClick={() => setChallengeOpen(false)}
-                                className={`w-8 h-8 rounded-full flex items-center justify-center ${dark ? 'hover:bg-white/10' : 'hover:bg-slate-100'}`}
+                                type="button"
+                                onClick={() => setWeekModalOpen(false)}
+                                className="w-6 h-6 bg-white/15 hover:bg-rose-600 text-xs font-black cursor-pointer"
                             >
                                 ✕
                             </button>
                         </div>
 
-                        <div className={`px-5 pt-3 grid grid-cols-3 gap-2 ${dark ? 'bg-[#1c1d27]' : 'bg-slate-50'}`}>
-                            {[
-                                { k: 'dan', l: '段位认定' },
-                                { k: 'plate', l: '牌子（将/极/神）' },
-                                { k: 'title', l: `称号 (${b50.unlockedTitles?.length || 0}/${b50.titles?.length || 0})` },
-                            ].map(t => (
+                        <div className="p-3 space-y-2.5">
+                            <div className="flex items-center gap-2">
                                 <button
-                                    key={t.k}
-                                    onClick={() => setChallengeTab(t.k)}
-                                    className={`py-2 text-sm font-bold rounded-t-xl border-b-2 transition ${
-                                        challengeTab === t.k
-                                            ? (dark ? 'border-indigo-400 text-indigo-400' : 'border-indigo-600 text-indigo-600')
-                                            : (dark ? 'border-transparent text-slate-400 hover:text-slate-200' : 'border-transparent text-slate-500 hover:text-slate-800')
+                                    type="button"
+                                    onClick={() => { selectWeek(currentWeek); setWeekModalOpen(false); }}
+                                    className="flex-1 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-700 text-xs font-black cursor-pointer"
+                                >
+                                    🎯 回到本周（第{currentWeek}周）
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => { selectWeek(0); setWeekModalOpen(false); }}
+                                    className={`px-3 py-1.5 rounded-xl border text-xs font-black cursor-pointer ${
+                                        effectiveWeek === 0
+                                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                                            : 'bg-slate-50 border-slate-200 text-slate-600'
                                     }`}
                                 >
-                                    {t.l}
+                                    全周视图
+                                </button>
+                            </div>
+
+                            <div className="grid grid-cols-4 gap-1.5 max-h-[46vh] overflow-y-auto pr-0.5">
+                                {weekSummaryList.map(item => {
+                                    const isSel = effectiveWeek === item.week;
+                                    return (
+                                        <button
+                                            key={item.week}
+                                            type="button"
+                                            onClick={() => { selectWeek(item.week); setWeekModalOpen(false); }}
+                                            className={`relative rounded-xl border p-2 text-center transition cursor-pointer ${
+                                                isSel
+                                                    ? 'bg-gradient-to-br from-[#4b4fb8] to-[#ec4899] border-transparent text-white shadow-md scale-[1.02]'
+                                                    : item.isCurrent
+                                                        ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                                                        : item.count > 0
+                                                            ? 'bg-slate-50 border-slate-200 text-slate-800 hover:border-indigo-300'
+                                                            : 'bg-slate-50/50 border-slate-200/70 text-slate-400'
+                                            }`}
+                                        >
+                                            {item.isCurrent && (
+                                                <span className={`absolute -top-1.5 right-1 px-1 rounded-full text-[8px] font-black ${
+                                                    isSel ? 'bg-amber-300 text-slate-900' : 'bg-emerald-500 text-white'
+                                                }`}>
+                                                    本周
+                                                </span>
+                                            )}
+                                            {item.examCount > 0 && (
+                                                <span className="absolute -top-1.5 left-1 px-1 rounded-full bg-rose-600 text-white text-[8px] font-black shadow">
+                                                    考{item.examCount}
+                                                </span>
+                                            )}
+                                            <div className="text-xs font-black leading-tight">第{item.week}周</div>
+                                            <div className={`text-[9.5px] font-bold mt-0.5 ${isSel ? 'text-white/90' : 'text-slate-500'}`}>
+                                                {item.parity} · {item.count}节
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {effectiveWeek > 0 && effectiveWeek !== currentWeek && (
+                                <button
+                                    type="button"
+                                    onClick={() => calibrateCurrentWeek(effectiveWeek)}
+                                    className="w-full py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-black cursor-pointer"
+                                >
+                                    📌 校准校历：将「第 {effectiveWeek} 周」设为本周
+                                </button>
+                            )}
+                            {ttState.termStartDate && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setTtState(saveTimetableState({ termStartDate: '', selectedWeek: -1 }));
+                                        setWeekModalOpen(false);
+                                    }}
+                                    className="w-full py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer"
+                                >
+                                    ↺ 恢复默认上理校历（9月首个周一为第1周）
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* 通关领奖弹窗（期末魔王曲升级为红金 PERFECT CHALLENGE CLEAR!!） */}
+            {rewardModal && (
+                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className={`reward-pop w-full max-w-[340px] rounded-3xl bg-white text-slate-900 border-2 shadow-2xl overflow-hidden text-center ${
+                        rewardModal.maxLife ? 'border-rose-500' : 'border-purple-400/60'
+                    }`}>
+                        <div className={`py-2.5 px-4 text-white ${
+                            rewardModal.maxLife
+                                ? 'bg-gradient-to-r from-[#881337] via-[#e11d48] to-[#f59e0b]'
+                                : 'bg-gradient-to-r from-[#454aa8] via-[#6d5ce7] to-[#ec4899]'
+                        }`}>
+                            <div className="text-[11px] font-black tracking-[0.22em] opacity-95">
+                                {rewardModal.maxLife ? 'PERFECT CHALLENGE CLEAR!!' : 'CHALLENGE CLEAR!!'}
+                            </div>
+                            <div className="text-lg font-black italic">
+                                {rewardModal.maxLife
+                                    ? `SURVIVED · ♥ LIFE ${rewardModal.survivedLife}/${rewardModal.maxLife}`
+                                    : 'REWARD GET!'}
+                            </div>
+                        </div>
+                        <div className="p-4 space-y-2.5">
+                            <div className="flex items-center justify-center gap-2.5">
+                                {rewardModal.jacketUrl && (
+                                    <img
+                                        src={rewardModal.jacketUrl}
+                                        alt={rewardModal.course.name}
+                                        className="w-14 h-14 rounded-xl border-2 border-purple-400 shadow"
+                                    />
+                                )}
+                                <div className="text-left">
+                                    <div className="text-[11px] font-black text-pink-500">
+                                        {rewardModal.course.challengeType === 'quiz'
+                                            ? '🧪 测验课题曲 CLEAR！'
+                                            : rewardModal.course.challengeType === 'hw'
+                                                ? '📝 作业课题曲 SYNC！'
+                                                : 'TRACK CLEAR！'}
+                                    </div>
+                                    <div className="text-sm font-black">{rewardModal.course.name}</div>
+                                </div>
+                            </div>
+                            <div className="rounded-2xl border p-2.5 bg-amber-50 border-amber-300">
+                                <div className="text-[10px] font-bold text-amber-600">{rewardModal.course.reward.kind}</div>
+                                <div className="text-sm font-black mt-0.5" style={{ color: rewardModal.course.reward.color }}>
+                                    ✨ {rewardModal.course.reward.name}
+                                </div>
+                            </div>
+                            {rewardModal.areaCleared && rewardModal.areaReward && (
+                                <div className="rounded-2xl border p-2.5 bg-pink-50 border-pink-300">
+                                    <div className="text-[10px] font-bold text-pink-500">🏆 区域 GOAL 完走大奖！</div>
+                                    <div className="text-xs font-black mt-0.5">
+                                        🎖️ {rewardModal.areaReward.kind}：{rewardModal.areaReward.name}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="px-4 pb-4">
+                            <button
+                                type="button"
+                                onClick={() => setRewardModal(null)}
+                                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#4b4fb8] to-[#ec4899] text-white text-xs font-bold shadow cursor-pointer"
+                            >
+                                已装备到顶部姓名框！
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* 自由添加课程弹窗 */}
+            {addOpen && (
+                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="reward-pop w-full max-w-[370px] rounded-3xl bg-white text-slate-900 border border-slate-200 shadow-2xl overflow-hidden">
+                        <div className="bg-gradient-to-r from-[#10b981] to-[#059669] text-white px-4 py-2.5 flex items-center justify-between">
+                            <span className="font-black text-xs tracking-wide">＋ 添加自定义课程</span>
+                            <button
+                                type="button"
+                                onClick={() => setAddOpen(false)}
+                                className="w-6 h-6 rounded-full bg-white/20 text-xs font-black cursor-pointer"
+                            >
+                                ✕
+                            </button>
+                        </div>
+                        <form onSubmit={handleAddSubmit} className="p-4 space-y-2.5 text-xs">
+                            <div className="grid grid-cols-2 gap-2">
+                                <label className="block">
+                                    <span className="font-bold text-slate-600">星期</span>
+                                    <select
+                                        value={formDay}
+                                        onChange={e => setFormDay(e.target.value)}
+                                        className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold bg-slate-50 outline-none"
+                                    >
+                                        <option value="mon">周一</option>
+                                        <option value="tue">周二</option>
+                                        <option value="wed">周三</option>
+                                        <option value="thu">周四</option>
+                                        <option value="fri">周五</option>
+                                        <option value="sat">周六</option>
+                                        <option value="sun">周日</option>
+                                    </select>
+                                </label>
+                                <label className="block">
+                                    <span className="font-bold text-slate-600">节次与时间</span>
+                                    <select
+                                        value={formSlot}
+                                        onChange={e => setFormSlot(e.target.value)}
+                                        className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold bg-slate-50 outline-none"
+                                    >
+                                        <option value="1-2|08:00-09:35">1-2节 (08:00)</option>
+                                        <option value="3-4|09:55-11:30">3-4节 (09:55)</option>
+                                        <option value="5-6|13:30-15:05">5-6节 (13:30)</option>
+                                        <option value="7-8|15:25-17:00">7-8节 (15:25)</option>
+                                        <option value="9-10|18:00-19:35">9-10节 (18:00)</option>
+                                    </select>
+                                </label>
+                            </div>
+
+                            <div className="grid grid-cols-[1.3fr_1fr] gap-2">
+                                <label className="block">
+                                    <span className="font-bold text-slate-600">课程名称 *</span>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={formName}
+                                        onChange={e => setFormName(e.target.value)}
+                                        placeholder="如：复变函数 / 机器学习"
+                                        className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold outline-none focus:border-indigo-500"
+                                    />
+                                </label>
+                                <label className="block">
+                                    <span className="font-bold text-slate-600">教室</span>
+                                    <input
+                                        type="text"
+                                        value={formRoom}
+                                        onChange={e => setFormRoom(e.target.value)}
+                                        placeholder="一教 205"
+                                        className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold outline-none focus:border-indigo-500"
+                                    />
+                                </label>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                                <label className="block">
+                                    <span className="font-bold text-slate-600">学科曲绘</span>
+                                    <select
+                                        value={formIcon}
+                                        onChange={e => setFormIcon(e.target.value)}
+                                        className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold bg-slate-50 outline-none"
+                                    >
+                                        <option value="math">数学 (MATH)</option>
+                                        <option value="cs">计算机 (CODE)</option>
+                                        <option value="ee">电路 (ELEC)</option>
+                                        <option value="physics">物理 (PHYS)</option>
+                                        <option value="mech">机械 (MECH)</option>
+                                        <option value="eng">英语 (LANG)</option>
+                                        <option value="lab">实验 (LABS)</option>
+                                        <option value="politics">思政 (CIVI)</option>
+                                        <option value="art">艺术 (ARTS)</option>
+                                        <option value="pe">体育 (SPRT)</option>
+                                    </select>
+                                </label>
+                                <label className="block">
+                                    <span className="font-bold text-slate-600">定数难度</span>
+                                    <select
+                                        value={formTier}
+                                        onChange={e => setFormTier(e.target.value)}
+                                        className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold bg-slate-50 outline-none"
+                                    >
+                                        <option value="REMASTER|14.5|#9333ea">REMASTER 14.5</option>
+                                        <option value="MASTER|13.6|#7c3aed">MASTER 13.6</option>
+                                        <option value="EXPERT|12.4|#e11d48">EXPERT 12.4</option>
+                                        <option value="ADVANCED|10.8|#d97706">ADVANCED 10.8</option>
+                                        <option value="BASIC|8.2|#16a34a">BASIC 8.2</option>
+                                    </select>
+                                </label>
+                            </div>
+
+                            <label className="block">
+                                <span className="font-bold text-slate-600">本周课题曲状态（作业 / 测验）</span>
+                                <select
+                                    value={formChallenge}
+                                    onChange={e => setFormChallenge(e.target.value)}
+                                    className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold bg-slate-50 outline-none"
+                                >
+                                    <option value="none">☕ 无作业无测验（顺风巡航）</option>
+                                    <option value="hw">📝 有待交作业（触发作业课题曲）</option>
+                                    <option value="quiz">🧪 有随堂测验（触发测验课题曲）</option>
+                                    <option value="boss">🔥 期末考试（触发 PERFECT CHALLENGE 魔王曲）</option>
+                                </select>
+                            </label>
+
+                            <button
+                                type="submit"
+                                className="w-full py-2.5 mt-1 rounded-xl bg-gradient-to-r from-[#4b4fb8] to-[#ec4899] text-white font-black text-xs shadow cursor-pointer"
+                            >
+                                添加到课表轨道并重算区域！
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* 抽象奖励仓库 */}
+            {bagOpen && (
+                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="reward-pop w-full max-w-[380px] rounded-3xl bg-white text-slate-900 border border-slate-200 shadow-2xl overflow-hidden">
+                        <div className="bg-gradient-to-r from-[#454aa8] to-[#ec4899] text-white px-4 py-2.5 flex items-center justify-between">
+                            <div>
+                                <div className="font-bold text-xs">
+                                    🎁 {effectiveWeek === 0 ? '全学期' : `第 ${effectiveWeek} 周`}抽象奖励仓库（{weekPhaseLabel}）
+                                </div>
+                                <div className="text-[10px] opacity-90">每周独立奖池轮换 · 点击已解锁项可立即装备</div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setBagOpen(false)}
+                                className="w-6 h-6 rounded-full bg-white/20 text-xs font-black cursor-pointer"
+                            >
+                                ✕
+                            </button>
+                        </div>
+                        <div className="p-3 space-y-2 max-h-[55vh] overflow-y-auto">
+                            {rewardStats.items.map(it => (
+                                <button
+                                    key={it.id}
+                                    type="button"
+                                    disabled={!it.ok}
+                                    onClick={() => {
+                                        if (!it.ok) return;
+                                        const patch = it.kind.includes('名牌')
+                                            ? { activeTimetablePlate: it.name.split('·')[0].trim() }
+                                            : { activeTimetableTitle: it.name };
+                                        setTtState(saveTimetableState(patch));
+                                        setBagOpen(false);
+                                    }}
+                                    className={`w-full text-left rounded-xl border p-2 flex items-center justify-between gap-2 transition ${
+                                        it.ok
+                                            ? 'bg-amber-50 border-amber-300 hover:border-pink-400 cursor-pointer'
+                                            : 'bg-slate-50 border-slate-200 opacity-65 cursor-not-allowed'
+                                    }`}
+                                >
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                            <span
+                                                className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
+                                                style={{ background: it.color }}
+                                            >
+                                                {it.kind}
+                                            </span>
+                                            <span className="text-xs font-bold truncate">{it.name}</span>
+                                        </div>
+                                        <div className="text-[10px] opacity-65 mt-0.5">
+                                            {it.day} · {it.source}
+                                        </div>
+                                    </div>
+                                    <span className={`shrink-0 text-[11px] font-bold ${it.ok ? 'text-emerald-600' : 'opacity-50'}`}>
+                                        {it.ok ? '装备 ✓' : '未解锁'}
+                                    </span>
                                 </button>
                             ))}
                         </div>
-
-                        <div className="p-4 overflow-y-auto space-y-2">
-                            {challengeTab === 'dan' ? (
-                                <div className="space-y-4">
-                                    <div>
-                                        <div className="text-[11px] font-bold text-slate-400 mb-2 flex items-center gap-1.5">
-                                            <span className="w-1 h-3 rounded bg-indigo-400" />
-                                            普通段位（当前：{b50.dan.label}）
-                                        </div>
-                                        <div className="space-y-2">
-                                            {(b50.normalDanTiers || b50.danTiers).map(d => (
-                                                <div
-                                                    key={d.id}
-                                                    className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm ${
-                                                        d.unlocked
-                                                            ? (dark ? 'bg-indigo-500/15 border-indigo-400/50' : 'bg-indigo-50 border-indigo-200')
-                                                            : (dark ? 'bg-[#1a1b24] border-[#2e3040] opacity-75' : 'bg-slate-50 border-slate-200 opacity-75')
-                                                    }`}
-                                                >
-                                                    <div className="flex items-center gap-3">
-                                                        <span
-                                                            className="w-16 text-center py-1 rounded-lg text-xs font-black text-white shadow"
-                                                            style={{ background: d.unlocked ? d.color : '#64748b' }}
-                                                        >
-                                                            {d.label}
-                                                        </span>
-                                                        <div>
-                                                            <div className="font-semibold text-xs">{d.desc}</div>
-                                                            <div className="text-[11px] text-slate-400">进度：{d.progress}</div>
-                                                        </div>
-                                                    </div>
-                                                    <span className={`text-[11px] font-black px-2 py-0.5 rounded-full ${
-                                                        d.unlocked
-                                                            ? (dark ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-700')
-                                                            : (dark ? 'bg-slate-500/20 text-slate-400' : 'bg-slate-200/80 text-slate-500')
-                                                    }`}>
-                                                        {d.unlocked ? '已达成' : '未达成'}
-                                                    </span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-
-                                    {b50.shinDanTiers?.length > 0 && (
-                                        <div>
-                                            <div className={`text-[11px] font-bold mb-2 flex items-center gap-1.5 ${dark ? 'text-amber-400' : 'text-amber-700'}`}>
-                                                <span className={`w-1 h-3 rounded ${dark ? 'bg-amber-400' : 'bg-amber-500'}`} />
-                                                真段位挑战（解锁对应官方段位姓名框 · 当前：{b50.highestShinDan?.label || '未解锁'}）
-                                            </div>
-                                            <div className="space-y-2">
-                                                {b50.shinDanTiers.map(d => (
-                                                    <div
-                                                        key={d.id}
-                                                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm ${
-                                                            d.unlocked
-                                                                ? (dark ? 'bg-amber-500/15 border-amber-400/50' : 'bg-amber-50 border-amber-200')
-                                                                : (dark ? 'bg-[#1a1b24] border-[#2e3040] opacity-70' : 'bg-slate-50 border-slate-200 opacity-70')
-                                                        }`}
-                                                    >
-                                                        <div className="flex items-center gap-3">
-                                                            <span
-                                                                className="w-16 text-center py-1 rounded-lg text-xs font-black text-white shadow"
-                                                                style={{ background: d.unlocked ? d.color : '#64748b' }}
-                                                            >
-                                                                {d.label}
-                                                            </span>
-                                                            <div>
-                                                                <div className="font-semibold text-xs">{d.desc}</div>
-                                                                <div className="text-[11px] text-slate-400">进度：{d.progress}</div>
-                                                            </div>
-                                                        </div>
-                                                        <span className={`shrink-0 text-[11px] font-black px-2 py-0.5 rounded-full ${
-                                                            d.unlocked
-                                                                ? (dark ? 'bg-amber-500/25 text-amber-300' : 'bg-amber-100 text-amber-700')
-                                                                : (dark ? 'bg-slate-500/20 text-slate-400' : 'bg-slate-200/80 text-slate-500')
-                                                        }`}>
-                                                            {d.unlocked ? '已解锁框' : '未达成'}
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            ) : challengeTab === 'title' ? (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    {(b50.titles || []).map(t => {
-                                        const isEq = equippedTitle?.id === t.id;
-                                        const rStyle = {
-                                            rainbow: 'from-pink-400 via-amber-300 to-sky-400 text-slate-900 border-white',
-                                            gold: 'from-amber-300 via-yellow-400 to-amber-500 text-amber-950 border-amber-200',
-                                            silver: 'from-slate-200 via-white to-slate-300 text-slate-800 border-slate-300',
-                                            bronze: 'from-orange-200 via-amber-300 to-orange-400 text-amber-950 border-orange-300',
-                                            normal: 'from-white to-slate-100 text-slate-700 border-slate-300',
-                                        }[t.rarity] || 'from-white to-slate-100 text-slate-700 border-slate-300';
-                                        const rLabel = { rainbow: '虹', gold: '金', silver: '银', bronze: '铜', normal: '白' }[t.rarity] || '白';
-                                        return (
-                                            <button
-                                                key={t.id}
-                                                disabled={!t.unlocked}
-                                                onClick={() => { equipTitle(t.id); setChallengeOpen(false); }}
-                                                className={`text-left rounded-xl border p-2.5 flex items-center gap-2.5 transition ${
-                                                    t.unlocked
-                                                        ? (isEq
-                                                            ? 'border-pink-400 bg-pink-500/15'
-                                                            : (dark ? 'bg-[#1a1b24] border-[#2e3040] hover:border-pink-400/60' : 'bg-white border-slate-200 hover:border-pink-300'))
-                                                        : (dark ? 'bg-[#1a1b24]/60 border-[#282a38] opacity-55 cursor-not-allowed' : 'bg-slate-50 border-slate-200 opacity-55 cursor-not-allowed')
-                                                }`}
-                                            >
-                                                <span className={`shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-black border bg-gradient-to-br ${t.unlocked ? rStyle : 'from-slate-500 to-slate-600 text-slate-200 border-slate-500'}`}>
-                                                    {rLabel}
-                                                </span>
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="text-xs font-black truncate">{t.label}</div>
-                                                    <div className="text-[10px] text-slate-400 truncate">
-                                                        {isEq ? '当前佩戴中' : t.desc}
-                                                    </div>
-                                                </div>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            ) : (
-                                <div className="space-y-2.5">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
-                                            <span className="w-1 h-3 rounded bg-indigo-400" />
-                                            所属专业大类：{b50.majorTrackLabel || '通用 / 公共基础'}
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={toggleShowPlate}
-                                            className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition ${
-                                                prefs.showPlate !== false
-                                                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                                                    : 'bg-slate-500/20 border-slate-400/40 text-slate-400'
-                                            }`}
-                                        >
-                                            {prefs.showPlate !== false ? '顶栏展示牌子：开' : '顶栏展示牌子：关'}
-                                        </button>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        {b50.plates.map(p => {
-                                        const isEq = equippedPlate?.id === p.id;
-                                        const bgClass = p.kind === '神'
-                                            ? 'from-pink-400 via-purple-500 to-sky-400'
-                                            : p.kind === '将'
-                                                ? 'from-amber-400 to-rose-500'
-                                                : 'from-emerald-400 to-teal-600';
-                                        return (
-                                            <button
-                                                key={p.id}
-                                                disabled={!p.unlocked}
-                                                onClick={() => { equipPlate(p.id); setChallengeOpen(false); }}
-                                                className={`text-left rounded-xl border p-2.5 flex items-center gap-2.5 transition ${
-                                                    p.unlocked
-                                                        ? (isEq
-                                                            ? 'border-indigo-400 bg-indigo-500/15'
-                                                            : (dark ? 'bg-[#1a1b24] border-[#2e3040] hover:border-indigo-400/60' : 'bg-white border-slate-200 hover:border-indigo-300'))
-                                                        : (dark ? 'bg-[#1a1b24]/60 border-[#282a38] opacity-60 cursor-not-allowed' : 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed')
-                                                }`}
-                                            >
-                                                <span className={`shrink-0 w-16 text-center py-1 rounded-lg text-xs font-black text-white bg-gradient-to-r ${p.unlocked ? bgClass : 'from-slate-500 to-slate-600'}`}>
-                                                    {p.label}
-                                                </span>
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="text-[11px] font-semibold truncate">{p.style.tag} · {p.progress}</div>
-                                                    <div className="text-[10px] text-slate-400 truncate">
-                                                        {isEq ? '当前佩戴中' : (p.unlocked ? '点击佩戴' : (p.pending > 0 ? `待修 ${p.pending} 门` : p.desc))}
-                                                    </div>
-                                                </div>
-                                            </button>
-                                        );
-                                    })}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
                     </div>
                 </div>
             )}
 
-            {/* 内置实时画廊：姓名框 / 头像装扮弹窗（实时预览 + 搜索过滤 + 已解锁真段位框联动） */}
-            {dressOpen && b50 && (() => {
-                const baseLabel = (u) => {
-                    const m = String(u || '').match(/UI_(Plate|Icon|Frame)_(\d+)/);
-                    if (m) return `${m[1] === 'Plate' ? '姓名框' : m[1] === 'Icon' ? '头像' : '框体'} #${m[2]}`;
-                    return String(u || '').split('/').pop()?.replace(/\.(png|webp|jpg)$/i, '') || '素材';
-                };
-                const q = dressQuery.trim().toLowerCase();
-                const plateItems = (manifest.plates || [])
-                    .map(url => ({ url, label: baseLabel(url) }))
-                    .filter(it => !q || it.label.toLowerCase().includes(q) || it.url.toLowerCase().includes(q));
-                const iconItems = (manifest.icons || [])
-                    .map(url => ({ url, label: baseLabel(url) }))
-                    .filter(it => !q || it.label.toLowerCase().includes(q) || it.url.toLowerCase().includes(q));
-                const danItems = (b50.shinDanTiers || [])
-                    .map(d => ({ ...d, url: manifest.danPlates?.[d.plateKey] || '' }))
-                    .filter(d => d.url && (!q || d.label.toLowerCase().includes(q) || d.plateKey.toLowerCase().includes(q)));
-
-                const previewPlateUrl = prefs.selectedPlateUrl || (manifest.plates?.[0] || '');
-                const previewIconUrl = profile.avatarDataUrl || prefs.selectedIconUrl || (manifest.icons?.[0] || '');
-                const previewName = displayName === '请先登录' ? 'USSTer' : displayName;
-
-                return (
-                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className={`w-full max-w-[680px] max-h-[88vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${
-                        dark ? 'bg-[#20212b] border-[#313347] text-slate-100' : 'bg-white border-slate-200 text-slate-800'
-                    }`}>
-                        {/* 顶部标题 */}
-                        <div className={`px-5 py-3 flex items-center justify-between border-b ${
-                            dark ? 'border-[#2e3040]' : 'border-slate-200'
-                        }`}>
-                            <div>
-                                <h3 className="font-black text-base">内置实时画廊：姓名框 &amp; 头像</h3>
-                                <p className="text-[11px] text-slate-400">
-                                    点选即实时预览名牌效果，自动保存并同步到 B50 成图
-                                </p>
-                            </div>
-                            <button
-                                onClick={() => setDressOpen(false)}
-                                className={`w-8 h-8 rounded-full flex items-center justify-center ${dark ? 'hover:bg-white/10' : 'hover:bg-slate-100'}`}
-                            >
-                                ✕
-                            </button>
-                        </div>
-
-                        {/* 实时迷你名牌预览条 */}
-                        <div className={`px-5 py-3 border-b ${dark ? 'bg-[#171821] border-[#2e3040]' : 'bg-slate-100 border-slate-200'}`}>
-                            <div className="relative h-[86px] w-full rounded-xl overflow-hidden border-2 border-white/80 shadow-lg bg-gradient-to-r from-sky-200 via-pink-100 to-purple-200">
-                                {previewPlateUrl && (
-                                    <img
-                                        src={previewPlateUrl}
-                                        alt="当前预览姓名框"
-                                        className="absolute inset-0 w-full h-full object-cover"
-                                    />
-                                )}
-                                <div className="absolute inset-y-0 left-0 w-[64%] bg-gradient-to-r from-white/98 via-white/92 to-transparent" />
-                                <div
-                                    className="absolute inset-y-0 left-0 w-[64%] opacity-70"
-                                    style={{
-                                        backgroundImage:
-                                            'repeating-linear-gradient(115deg, transparent 0 46px, rgba(244,114,182,0.20) 46px 62px, transparent 62px 76px, rgba(125,211,252,0.28) 76px 84px), radial-gradient(rgba(244,114,182,0.22) 1.6px, transparent 1.8px)',
-                                        backgroundSize: 'auto, 12px 12px',
-                                        WebkitMaskImage: 'linear-gradient(90deg, #000 40%, transparent)',
-                                        maskImage: 'linear-gradient(90deg, #000 40%, transparent)',
-                                    }}
-                                />
-                                <div className="absolute left-0 bottom-0 h-[3px] w-[64%] bg-gradient-to-r from-pink-400 via-yellow-300 to-sky-300" />
-                                <div className="relative z-10 h-full px-3 flex items-center gap-3">
-                                    <div className="w-16 h-16 rounded-xl overflow-hidden border-2 border-white shadow bg-slate-900 shrink-0">
-                                        {previewIconUrl ? (
-                                            <img src={previewIconUrl} alt="预览头像" className="w-full h-full object-cover" />
-                                        ) : null}
-                                    </div>
-                                    <div className="flex flex-col gap-1 min-w-0">
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="px-2 py-0.5 rounded bg-slate-900/80 text-amber-300 text-[10px] font-black font-mono">
-                                                USST {b50.totalRating}
-                                            </span>
-                                            {prefs.showPlate !== false && equippedPlate && (
-                                                <span className={`px-2 py-0.5 rounded text-white text-[10px] font-black ${
-                                                    equippedPlate.kind === '神' ? 'bg-gradient-to-r from-pink-500 via-purple-500 to-sky-400'
-                                                    : equippedPlate.kind === '将' ? 'bg-gradient-to-r from-amber-500 to-rose-500'
-                                                    : 'bg-gradient-to-r from-emerald-500 to-teal-600'
-                                                }`}>
-                                                    {equippedPlate.label}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <div className="px-2.5 py-0.5 rounded-lg bg-white/95 text-slate-900 flex items-center gap-2 shadow">
-                                            <span className="text-sm font-black truncate max-w-[140px]">{previewName}</span>
-                                            <span className="px-1.5 py-0.5 rounded bg-gradient-to-b from-amber-400 to-amber-700 text-white text-[10px] font-black">
-                                                {b50.dan.label}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* 标签页 + 实时搜索 */}
-                        <div className={`px-5 pt-2.5 pb-2 space-y-2 ${dark ? 'bg-[#1c1d27]' : 'bg-slate-50'}`}>
-                            <div className="grid grid-cols-3 gap-2">
-                                {[
-                                    { k: 'plates', l: `装饰姓名框 (${(manifest.plates || []).length})` },
-                                    { k: 'danPlates', l: `真段位框 (${b50.unlockedShinPlateKeys?.length || 0}/${danItems.length || 8})` },
-                                    { k: 'icons', l: `头像素材 (${(manifest.icons || []).length})` },
-                                ].map(t => (
-                                    <button
-                                        key={t.k}
-                                        onClick={() => { setDressTab(t.k); setDressQuery(''); }}
-                                        className={`py-2 text-xs font-bold rounded-t-xl border-b-2 transition ${
-                                            dressTab === t.k
-                                                ? 'border-pink-400 text-pink-400'
-                                                : 'border-transparent text-slate-400 hover:text-slate-200'
-                                        }`}
-                                    >
-                                        {t.l}
-                                    </button>
-                                ))}
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <input
-                                    value={dressQuery}
-                                    onChange={e => setDressQuery(e.target.value)}
-                                    placeholder="实时搜索编号或名称（例如 206001 / 真六段）…"
-                                    className={`flex-1 rounded-xl border px-3 py-1.5 text-xs outline-none ${
-                                        dark ? 'bg-[#14151c] border-[#2e3040] text-white placeholder-slate-500' : 'bg-white border-slate-200'
-                                    }`}
-                                />
-                                {dressQuery && (
-                                    <button
-                                        onClick={() => setDressQuery('')}
-                                        className="px-2 py-1 text-[11px] font-semibold text-slate-400 hover:text-white"
-                                    >
-                                        清空
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* 画廊网格 */}
-                        <div className="p-4 overflow-y-auto space-y-3">
-                            {dressTab === 'plates' && (
-                                <>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            onClick={() => selectPlateUrl('')}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
-                                                !prefs.selectedPlateUrl
-                                                    ? 'bg-indigo-500 border-indigo-400 text-white'
-                                                    : (dark ? 'bg-[#1a1b24] border-[#2e3040] text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600')
-                                            }`}
-                                        >
-                                            每次随机
-                                        </button>
-                                        <a
-                                            href="https://sdgb.lemonno.xyz/"
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="ml-auto text-xs font-semibold text-sky-400 hover:underline"
-                                        >
-                                            更多素材站 (sdgb.lemonno.xyz) ↗
-                                        </a>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <input
-                                            value={customPlateUrl}
-                                            onChange={e => setCustomPlateUrl(e.target.value)}
-                                            placeholder="粘贴姓名框图片直链 https://..."
-                                            className={`flex-1 min-w-0 rounded-xl border px-3 py-1.5 text-xs outline-none ${
-                                                dark ? 'bg-[#1a1b24] border-[#2e3040] text-white' : 'bg-slate-50 border-slate-200'
-                                            }`}
-                                        />
-                                        <button
-                                            onClick={() => { if (customPlateUrl.trim()) selectPlateUrl(customPlateUrl.trim()); }}
-                                            className="px-3 py-1.5 rounded-xl bg-pink-500 text-white text-xs font-bold hover:brightness-110"
-                                        >
-                                            应用
-                                        </button>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                        {plateItems.map(({ url, label }) => {
-                                            const active = prefs.selectedPlateUrl === url;
-                                            return (
-                                                <button
-                                                    key={url}
-                                                    onClick={() => selectPlateUrl(url)}
-                                                    className={`rounded-xl overflow-hidden border-2 text-left transition ${
-                                                        active ? 'border-pink-400 ring-2 ring-pink-400/40' : (dark ? 'border-[#2e3040] hover:border-slate-500' : 'border-slate-200 hover:border-indigo-300')
-                                                    }`}
-                                                >
-                                                    <img loading="lazy" src={url} alt={label} className="w-full h-14 object-contain bg-slate-900/90" />
-                                                    <div className={`px-2.5 py-1 flex items-center justify-between text-[11px] font-semibold ${dark ? 'bg-[#1a1b24]' : 'bg-slate-50'}`}>
-                                                        <span className="truncate">{label}</span>
-                                                        {active && <span className="text-pink-400 font-bold">当前使用</span>}
-                                                    </div>
-                                                </button>
-                                            );
-                                        })}
-                                        {!plateItems.length && (
-                                            <div className="col-span-full py-6 text-center text-xs text-slate-400">未找到匹配的姓名框</div>
-                                        )}
-                                    </div>
-                                </>
-                            )}
-
-                            {dressTab === 'danPlates' && (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                    {danItems.map(d => {
-                                        const active = prefs.selectedPlateUrl === d.url;
-                                        return (
-                                            <button
-                                                key={d.id}
-                                                disabled={!d.unlocked}
-                                                onClick={() => selectPlateUrl(d.url)}
-                                                className={`rounded-xl overflow-hidden border-2 text-left transition ${
-                                                    d.unlocked
-                                                        ? (active ? 'border-amber-400 ring-2 ring-amber-400/40' : (dark ? 'border-[#2e3040] hover:border-amber-400/60' : 'border-slate-200 hover:border-amber-300'))
-                                                        : 'border-[#282a38] opacity-45 grayscale cursor-not-allowed'
-                                                }`}
-                                            >
-                                                <img loading="lazy" src={d.url} alt={d.label} className="w-full h-14 object-contain bg-slate-900/90" />
-                                                <div className={`px-2.5 py-1.5 flex items-center justify-between text-[11px] font-bold ${dark ? 'bg-[#1a1b24]' : 'bg-slate-50'}`}>
-                                                    <span>{d.label}</span>
-                                                    <span className={d.unlocked ? 'text-amber-400' : 'text-slate-500'}>
-                                                        {active ? '已佩戴' : (d.unlocked ? '点击佩戴' : `未达成 (${d.progress})`)}
-                                                    </span>
-                                                </div>
-                                            </button>
-                                        );
-                                    })}
-                                    {!danItems.length && (
-                                        <div className="col-span-full py-6 text-center text-xs text-slate-400">未找到匹配的真段位框</div>
-                                    )}
-                                </div>
-                            )}
-
-                            {dressTab === 'icons' && (
-                                <>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            onClick={() => avatarInputRef.current?.click()}
-                                            className="px-3 py-1.5 rounded-lg bg-indigo-500 text-white text-xs font-bold hover:brightness-110"
-                                        >
-                                            上传本地头像
-                                        </button>
-                                        <button
-                                            onClick={() => selectIconUrl('')}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
-                                                !profile.avatarDataUrl && !prefs.selectedIconUrl
-                                                    ? 'bg-pink-500 border-pink-400 text-white'
-                                                    : (dark ? 'bg-[#1a1b24] border-[#2e3040] text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600')
-                                            }`}
-                                        >
-                                            每次随机
-                                        </button>
-                                        <a
-                                            href="https://sdgb.lemonno.xyz/"
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="ml-auto text-xs font-semibold text-sky-400 hover:underline"
-                                        >
-                                            更多头像 ↗
-                                        </a>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <input
-                                            value={customIconUrl}
-                                            onChange={e => setCustomIconUrl(e.target.value)}
-                                            placeholder="粘贴头像图片直链 https://..."
-                                            className={`flex-1 rounded-xl border px-3 py-1.5 text-xs outline-none ${
-                                                dark ? 'bg-[#1a1b24] border-[#2e3040] text-white' : 'bg-slate-50 border-slate-200'
-                                            }`}
-                                        />
-                                        <button
-                                            onClick={() => { if (customIconUrl.trim()) selectIconUrl(customIconUrl.trim()); }}
-                                            className="px-3 py-1.5 rounded-xl bg-pink-500 text-white text-xs font-bold hover:brightness-110"
-                                        >
-                                            应用
-                                        </button>
-                                    </div>
-                                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
-                                        {iconItems.map(({ url, label }) => {
-                                            const active = !profile.avatarDataUrl && prefs.selectedIconUrl === url;
-                                            return (
-                                                <button
-                                                    key={url}
-                                                    onClick={() => selectIconUrl(url)}
-                                                    className={`rounded-xl overflow-hidden border-2 transition ${
-                                                        active ? 'border-pink-400 ring-2 ring-pink-400/40' : (dark ? 'border-[#2e3040] hover:border-slate-500' : 'border-slate-200 hover:border-indigo-300')
-                                                    }`}
-                                                >
-                                                    <img loading="lazy" src={url} alt={label} className="w-full aspect-square object-cover bg-slate-900" />
-                                                    <div className={`px-1 py-0.5 text-[10px] text-center truncate ${dark ? 'bg-[#1a1b24]' : 'bg-slate-50'}`}>
-                                                        {label}
-                                                    </div>
-                                                </button>
-                                            );
-                                        })}
-                                        {!iconItems.length && (
-                                            <div className="col-span-full py-6 text-center text-xs text-slate-400">未找到匹配的头像</div>
-                                        )}
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    </div>
-                </div>
-                );
-            })()}
-
-            {/* 课程难度倍率 & 全勤 (FC/AP) 微调弹窗 */}
-            {courseTuneOpen && b50 && (
-                <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className={`w-full max-w-[520px] max-h-[84vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${
-                        dark ? 'bg-[#20212b] border-[#313347] text-slate-100' : 'bg-white border-slate-200 text-slate-800'
-                    }`}>
-                        <div className={`px-5 py-3.5 flex items-center justify-between border-b ${
-                            dark ? 'border-[#2e3040]' : 'border-slate-200'
-                        }`}>
-                            <div>
-                                <h3 className="font-black text-base">课程倍率与全勤 (FC / AP)</h3>
-                                <p className={`text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                    {report?.attendance?.ok
-                                        ? `已同步一网畅学（匹配 ${report.attendance.summary?.matchedCount || 0} 门课）· 可点击标签手动覆盖`
-                                        : `无签到数据的课程不计 FC / AP，可点击标签手动标记 · AP 满绩线 GPA 4.5（${report?.attendance?.message || '未连接一网畅学'}）`}
-                                </p>
-                            </div>
-                            <button
-                                onClick={() => setCourseTuneOpen(false)}
-                                className={`w-8 h-8 rounded-full flex items-center justify-center ${dark ? 'hover:bg-white/10' : 'hover:bg-slate-100'}`}
-                            >
-                                ✕
-                            </button>
-                        </div>
-                        <div className="p-4 overflow-y-auto space-y-1.5">
-                            {[...b50.b15, ...b50.b35].map(c => {
-                                const att = report?.attendance?.detailsByCourseKey?.[c.key];
-                                return (
-                                <div
-                                    key={c.key}
-                                    className={`flex items-center gap-2.5 text-xs rounded-xl px-3 py-2 border ${
-                                        dark ? 'bg-[#1a1b24] border-[#2d2f40]' : 'bg-slate-50 border-slate-100'
-                                    }`}
-                                >
-                                    <button
-                                        onClick={() => toggleAttendance(c.key)}
-                                        title="点击切换全勤状态（无数据时点一下手动标记为全勤）"
-                                        className={`shrink-0 w-11 py-1 rounded-md font-black text-white ${
-                                            c.badge === 'AP' ? 'bg-gradient-to-r from-amber-400 to-pink-500' :
-                                            c.badge === 'FC+' ? 'bg-gradient-to-r from-emerald-400 to-green-600 ring-1 ring-amber-300' :
-                                            c.badge === 'FC' ? 'bg-emerald-500' : (c.hasAttendanceData ? 'bg-slate-500/60' : 'bg-slate-500/30 text-slate-300')
-                                        }`}
-                                    >
-                                        {c.badge || (c.hasAttendanceData ? '缺勤' : '无数据')}
-                                    </button>
-                                    <div className="min-w-0 flex-1">
-                                        <div className="truncate font-semibold">{c.courseName}</div>
-                                        <div className={`text-[10px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                            {c.credit} 学分 · {c.scoreVal}分 · D={c.constant.toFixed(1)} → R={c.rating}
-                                            {att && (
-                                                <span className={`ml-1.5 font-semibold ${att.absent > 0 ? (dark ? 'text-rose-400' : 'text-rose-600') : (dark ? 'text-emerald-400' : 'text-emerald-600')}`}>
-                                                    {att.total > 0 && (
-                                                        <>
-                                                            {att.absent > 0 ? `旷课 ${att.absent} · ` : ''}签到 {att.present}/{att.total}
-                                                            {att.late > 0 ? ` · 迟到 ${att.late}` : ''}
-                                                            {att.leave > 0 ? ` · 请假 ${att.leave}` : ''}
-                                                        </>
-                                                    )}
-                                                    {att.homework?.total > 0 && (
-                                                        <span className={`ml-1.5 ${dark ? 'text-sky-300' : 'text-sky-700'}`}>
-                                                            作业 {att.homework.submitted}/{att.homework.total}
-                                                            {att.homework.allOnTime ? ' (及时)' : att.homework.late > 0 ? ` (迟交${att.homework.late})` : ''}
-                                                            {att.homework.avgScore != null ? ` · 均${att.homework.avgScore}` : ''}
-                                                        </span>
-                                                    )}
-                                                    {att.exams?.total > 0 && (
-                                                        <span className={`ml-1.5 ${dark ? 'text-violet-300' : 'text-violet-700'}`}>
-                                                            测验 {att.exams.submitted}/{att.exams.total}
-                                                            {att.exams.avgScore != null ? ` · 均${att.exams.avgScore}` : ''}
-                                                        </span>
-                                                    )}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <input
-                                        type="number"
-                                        step="0.05"
-                                        min="0.5"
-                                        max="2.0"
-                                        value={prefs.multiplierMap?.[c.key] ?? c.meta.mul}
-                                        onChange={e => updateMul(c.key, e.target.value)}
-                                        className={`w-16 rounded-lg border px-1.5 py-1 text-center font-mono ${
-                                            dark ? 'bg-[#2a2b36] border-[#3a3d52] text-white' : 'bg-white border-slate-200'
-                                        }`}
-                                    />
-                                </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                </div>
-            )}
+            {/* 统一街机风装扮 / 牌子段位 / 同步账号弹窗 */}
+            <DressModal
+                open={dressOpen}
+                onClose={() => setDressOpen(false)}
+                b50={b50}
+                profile={profile}
+                prefs={prefs}
+                displayName={displayName}
+                onSaveProfile={handleSaveProfile}
+                onSavePrefs={handleSavePrefs}
+            />
+            <ChallengeAndTuneModal
+                open={challengeOpen}
+                onClose={() => setChallengeOpen(false)}
+                b50={b50}
+                prefs={prefs}
+                equippedPlate={equippedPlate}
+                equippedTitle={equippedTitle}
+                onSavePrefs={handleSavePrefs}
+            />
+            <AccountSyncModal
+                open={accountOpen}
+                onClose={() => setAccountOpen(false)}
+                b50={b50}
+                isRealTimetable={isRealTimetable}
+                examTotalCount={examTotalCount}
+                examDiag={report?.exams?.diag || ''}
+                examWeeks={weekSummaryList.filter(w => w.examCount > 0).map(w => w.week)}
+                onJumpToWeek={(w) => selectWeek(w)}
+                refreshing={refreshing}
+                refreshMsg={refreshMsg}
+                onRefresh={handleRefreshAll}
+                onLogout={handleLogout}
+            />
         </div>
     );
 }

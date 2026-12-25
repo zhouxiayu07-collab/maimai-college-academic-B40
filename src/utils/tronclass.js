@@ -280,13 +280,15 @@ async function fetchCourseHomeworkStats(courseId, uid, sessionId) {
 
         const states = await mapWithConcurrency(hwActs, 4, async (act) => {
             const actId = Number(act?.id || 0);
-            if (!actId) return { submitted: false, onTime: false, late: false, score: null };
-            const deadline = act?.end_time || act?.deadline || act?.due_date || null;
+            const title = String(act?.title || act?.name || '').trim();
+            const startAt = act?.start_time || act?.created_at || act?.publish_time || null;
+            const endAt = act?.end_time || act?.deadline || act?.due_date || null;
+            if (!actId) return { id: 0, title, startAt, endAt, submitted: false, onTime: false, late: false, score: null };
             try {
                 const sub = await tronGetJson(`/api/course/activities/${actId}/students/${uid}/submission`, sessionId);
-                return parseSubmissionState(sub, deadline);
+                return { id: actId, title, startAt, endAt, ...parseSubmissionState(sub, endAt) };
             } catch {
-                return { submitted: false, onTime: false, late: false, score: null };
+                return { id: actId, title, startAt, endAt, submitted: false, onTime: false, late: false, score: null };
             }
         });
 
@@ -326,6 +328,14 @@ async function fetchCourseHomeworkStats(courseId, uid, sessionId) {
         const avgScore = scores.length
             ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
             : null;
+        const items = valid.map(s => ({
+            id: s.id,
+            title: s.title || '课后作业',
+            startAt: s.startAt || null,
+            endAt: s.endAt || null,
+            submitted: Boolean(s.submitted),
+            late: Boolean(s.late),
+        }));
         return {
             total,
             submitted,
@@ -338,6 +348,7 @@ async function fetchCourseHomeworkStats(courseId, uid, sessionId) {
             allOnTime,
             hwSyncBadge,
             avgScore,
+            items,
         };
     } catch {
         return null;
@@ -576,6 +587,15 @@ export function matchAttendanceToReport(report, tronResult) {
         }
     }
 
+    const tronCourses = tronResult.courses.map(tc => ({
+        courseId: tc.courseId,
+        courseName: tc.courseName,
+        normName: tc.normName,
+        termHint: tc.termHint,
+        homework: tc.homework || null,
+        exams: tc.exams || null,
+    }));
+
     return {
         ok: true,
         source: 'tronclass',
@@ -586,5 +606,6 @@ export function matchAttendanceToReport(report, tronResult) {
         },
         byCourseKey,
         detailsByCourseKey,
+        tronCourses,
     };
 }

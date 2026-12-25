@@ -10,6 +10,7 @@ const KEYS = {
     PREFS: 'usst_b50_prefs',
     THEME: 'usst_mai_theme',
     REMEMBER: 'usst_mai_remember',
+    TIMETABLE: 'usst_mai_timetable_state',
 };
 
 function readJson(key, fallback) {
@@ -100,4 +101,27 @@ export function getRememberedAccount() {
 
 export function saveRememberedAccount(val) {
     writeJson(KEYS.REMEMBER, val);
+}
+
+export function getTimetableState() {
+    return readJson(KEYS.TIMETABLE, {
+        selectedWeek: -1, // -1 = 自动跟随本周，0 = 全周，1..20 = 指定教学周
+        termStartDate: '', // 第 1 周周一日期（YYYY-MM-DD），空则自动推算
+        customCourses: [],
+        deletedIds: [],
+        manualClearedIds: [],
+        activeTimetableTitle: '',
+        activeTimetablePlate: '',
+    });
+}
+
+export function saveTimetableState(patch) {
+    const next = { ...getTimetableState(), ...patch };
+    writeJson(KEYS.TIMETABLE, next);
+    return next;
+}
+
+export function clearTimetableState() {
+    if (typeof window === 'undefined') return;
+    try { localStorage.removeItem(KEYS.TIMETABLE); } catch {}
 }

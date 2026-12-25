@@ -3131,3 +3131,28 @@ export function renderB50Canvas(canvas, data, options = {}, images = {}) {
     );
     ctx.restore();
 }
+
+const _jacketUrlCache = new Map();
+
+/**
+ * 复用 B40 主画布同款 drawJacket 渲染单门课程曲绘为 PNG dataURL（供课表跑图 /timetable 直接使用）
+ */
+export function renderCourseJacketDataUrl(course, size = 140) {
+    if (typeof document === 'undefined' || !course) return '';
+    const iconKey = course.meta?.icon || 'general';
+    const key = `${iconKey}|${course.courseName || ''}|${size}`;
+    if (_jacketUrlCache.has(key)) return _jacketUrlCache.get(key);
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        drawJacket(ctx, 0, 0, size, course);
+        const url = canvas.toDataURL('image/png');
+        _jacketUrlCache.set(key, url);
+        return url;
+    } catch {
+        return '';
+    }
+}

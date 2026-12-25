@@ -2,32 +2,144 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 深色细滚动条（弹窗 / 画廊 / 页面） */
+/* 极简纯色滚动条 */
 * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 150, 190, 0.45) transparent;
+    scrollbar-color: #cbd5e1 transparent;
 }
 *::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
 }
 *::-webkit-scrollbar-track {
     background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-    background: rgba(148, 150, 190, 0.4);
-    border-radius: 999px;
-    border: 2px solid transparent;
-    background-clip: padding-box;
+    background: #cbd5e1;
+    border-radius: 4px;
 }
 *::-webkit-scrollbar-thumb:hover {
-    background: rgba(165, 168, 214, 0.65);
-    background-clip: padding-box;
+    background: #94a3b8;
 }
 
-/* 输入框占位符对比度 */
 input::placeholder,
 textarea::placeholder {
-    color: rgba(148, 163, 184, 0.9);
+    color: #94a3b8;
     opacity: 1;
+}
+
+/* B40 同源几何平面背景：保留清晰网格线框 + 更有力度的四角纯色斜切几何色带（零圆环、零糊渐变） */
+.b40-sky-bg {
+    background-color: #f2f6fc;
+    background-image:
+        linear-gradient(to right, rgba(100, 116, 139, 0.13) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(100, 116, 139, 0.13) 1px, transparent 1px),
+        linear-gradient(135deg, rgba(56, 189, 248, 0.26) 0 13%, rgba(79, 70, 229, 0.18) 13% 16.5%, transparent 16.5% 18.2%, rgba(56, 189, 248, 0.14) 18.2% 19.6%, transparent 19.6% 100%),
+        linear-gradient(315deg, rgba(16, 185, 129, 0.24) 0 13%, rgba(250, 204, 21, 0.30) 13% 16.5%, transparent 16.5% 18.2%, rgba(16, 185, 129, 0.14) 18.2% 19.6%, transparent 19.6% 100%);
+    background-size: 28px 28px, 28px 28px, 100% 100%, 100% 100%;
+    background-attachment: fixed;
+}
+.b40-dots {
+    /* 纯色网格底板已由 b40-sky-bg 提供 */
+}
+
+/* 克制现代扁平平面卡片 & 按钮（细边 + 极轻平面投影，告别粗黑漫画框） */
+.flat-card {
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 2px 0 rgba(15, 23, 42, 0.08);
+}
+.flat-card-sm {
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 1px 0 rgba(15, 23, 42, 0.06);
+}
+.flat-btn {
+    border: 1px solid rgba(15, 23, 42, 0.16);
+    box-shadow: 0 2px 0 rgba(15, 23, 42, 0.12);
+    transition: transform 110ms ease, box-shadow 110ms ease, background-color 140ms ease;
+}
+.flat-btn:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: 0 1px 0 rgba(15, 23, 42, 0.12);
+}
+
+/* 异型街机几何体系：每个模块独立造型（八边形音符芯片 / 双切角仪表盘 / 斜切分栏 / 平行四边形遥测条） */
+.maimai-octagon {
+    clip-path: polygon(18% 0, 82% 0, 100% 18%, 100% 82%, 82% 100%, 18% 100%, 0 82%, 0 18%);
+}
+.hud-chamfer {
+    clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+}
+.cut-flap-right {
+    clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%);
+}
+.cut-wing-right {
+    clip-path: polygon(22px 0, 100% 0, 100% 100%, 0 100%);
+}
+.chevron-start {
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%);
+}
+.chevron-goal {
+    clip-path: polygon(8px 0, 100% 0, 100% 100%, 8px 100%, 0 50%);
+}
+
+/* 课表跑图（AREA SELECT）纯色样式 */
+.arcade-stroke {
+    -webkit-text-stroke: 1.5px #064e3b;
+    paint-order: stroke fill;
+    text-shadow: 0 2px 0 rgba(6, 78, 59, 0.35);
+}
+.track-road {
+    background: repeating-linear-gradient(90deg, #f59e0b 0 14px, #fde68a 14px 28px);
+}
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+.q-mark-locked {
+    color: #f59e0b;
+    -webkit-text-stroke: 1.8px #1e293b;
+    paint-order: stroke fill;
+}
+.q-mark-now {
+    color: #f43f5e;
+    -webkit-text-stroke: 1.8px #4c0519;
+    paint-order: stroke fill;
+}
+.day-slider-pill {
+    will-change: transform, width;
+    transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.day-btn-label {
+    transition: color 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes runnerBob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-3px); }
+}
+.runner-bob {
+    animation: runnerBob 1.35s ease-in-out infinite;
+}
+@keyframes popReward {
+    0% { transform: scale(0.94); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+.reward-pop {
+    animation: popReward 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hazard-stripe {
+    background: repeating-linear-gradient(
+        -45deg,
+        #e11d48 0 10px,
+        #18181b 10px 20px
+    );
+}
+@keyframes bossPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.45); }
+    50% { box-shadow: 0 0 0 5px rgba(225, 29, 72, 0); }
+}
+.boss-pulse {
+    animation: bossPulse 1.8s ease-in-out infinite;
 }

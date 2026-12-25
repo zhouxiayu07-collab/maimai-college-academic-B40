@@ -8,8 +8,17 @@ import '@fontsource/barlow/900-italic.css';
 import CapacitorBackHandler from '@/components/CapacitorBackHandler';
 
 export const metadata = {
-    title: 'USST · ACADEMIC B40',
-    description: 'USST · ACADEMIC B40 — 上海理工大学成绩查询与舞萌风格 B40 生成器',
+    title: 'USST · 上理DX',
+    description: 'USST · 上理DX — 上海理工大学课表跑图与舞萌风格 B40 成绩海报生成器',
+}
+
+export const viewport = {
+    width: 'device-width',
+    initialScale: 1,
+    maximumScale: 1,
+    userScalable: false,
+    viewportFit: 'cover',
+    themeColor: '#1e293b',
 }
 
 export default function RootLayout({children}) {

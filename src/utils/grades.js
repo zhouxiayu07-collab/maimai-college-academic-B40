@@ -8,6 +8,260 @@ import JwglLogin from "@/utils/jwgl_login";
 const GRADE_URL = 'https://jwgl.usst.edu.cn/jwglxt/cjcx/cjcx_cxXsfxcjIndex.html?doType=query';
 const INDEX_URL = 'https://jwgl.usst.edu.cn/jwglxt/xtgl/index_initMenu.html';
 const CURRICULUM_URL = 'https://jwgl.usst.edu.cn/jwglxt/xsxy/xsxyqk_cxJxzxjhxfyqKcxz.html?gnmkdm=N105515';
+const TIMETABLE_URL = 'https://jwgl.usst.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N253508';
+const EXAM_BASE_URL = 'https://jwgl.usst.edu.cn/jwglxt/kwgl/kscx_cxXsksxxIndex.html';
+
+function parseExamDateTime(rawStr) {
+    const s = String(rawStr || '').trim();
+    const dm = s.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+    const tm = s.match(/(\d{1,2}:\d{2})\s*[-~至]\s*(\d{1,2}:\d{2})/);
+    const dateStr = dm
+        ? `${dm[1]}-${String(dm[2]).padStart(2, '0')}-${String(dm[3]).padStart(2, '0')}`
+        : '';
+    const timeRange = tm
+        ? `${tm[1].padStart(5, '0')}-${tm[2].padStart(5, '0')}`
+        : '08:30-10:30';
+    return { dateStr, timeRange };
+}
+
+/**
+ * 从正方教务菜单 HTML 中自动发现考试查询真实路径与 gnmkdm
+ */
+function discoverExamEndpointsFromMenu(menuHtml) {
+    const urls = [];
+    if (menuHtml && typeof menuHtml === 'string') {
+        // 典型正方菜单调用：clickMenu('N358105','/kwgl/kscx_cxXsksxxIndex.html','考试信息查询',...)
+        const re = /clickMenu\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]*kscx[^'"]*)['"]/gi;
+        let m;
+        while ((m = re.exec(menuHtml)) !== null) {
+            const gnmkdm = m[1].trim();
+            const path = m[2].trim();
+            const fullBase = path.startsWith('http')
+                ? path
+                : `https://jwgl.usst.edu.cn/jwglxt${path.startsWith('/') ? '' : '/'}${path}`;
+            const sep = fullBase.includes('?') ? '&' : '?';
+            urls.push(`${fullBase}${sep}doType=query&gnmkdm=${encodeURIComponent(gnmkdm)}`);
+            urls.push(`${fullBase}${sep}doType=query`);
+        }
+    }
+    // 标准正方接口兜底（不带 gnmkdm 优先，避免不同高校模块代码不一致导致无权限）
+    urls.push(`${EXAM_BASE_URL}?doType=query`);
+    urls.push(`${EXAM_BASE_URL}?doType=query&gnmkdm=N358105`);
+    urls.push(`${EXAM_BASE_URL}?doType=query&gnmkdm=N358101`);
+    return [...new Set(urls)];
+}
+
+/**
+ * 抓取正方教务处学生个人考试安排（自动发现菜单路径 + 兼容不带 gnmkdm + 多学期/全学期兜底）
+ * 失败或尚未公布考场时优雅返回诊断对象/null，不阻塞成绩与课表查询
+ */
+export async function fetchExamSchedule(cookieJar, xnm = '', xqm = '') {
+    try {
+        const term = (xnm && xqm) ? { xnm: String(xnm), xqm: String(xqm) } : getCurrentAcademicTerm();
+        const prev = term.xqm === '12'
+            ? { xnm: term.xnm, xqm: '3' }
+            : { xnm: String(Number(term.xnm) - 1), xqm: '12' };
+        const f = makeFetchCookie(fetch, cookieJar);
+
+        let menuHtml = '';
+        try {
+            const menuRes = await f(INDEX_URL, {
+                method: 'GET',
+                headers: { 'User-Agent': apiConfig.edge_user_agent },
+                cache: 'no-cache',
+                signal: AbortSignal.timeout(10000),
+            });
+            menuHtml = await menuRes.text();
+        } catch {}
+
+        const candidateUrls = discoverExamEndpointsFromMenu(menuHtml);
+        const termCandidates = [
+            { xnm: term.xnm, xqm: term.xqm, label: `${term.xnm}-${term.xqm}` },
+            { xnm: prev.xnm, xqm: prev.xqm, label: `${prev.xnm}-${prev.xqm}` },
+            { xnm: '', xqm: '', label: 'all' },
+        ];
+
+        let matched = null;
+        let lastDiag = 'no_json';
+
+        for (const url of candidateUrls) {
+            let endpointValidJson = false;
+            for (const tc of termCandidates) {
+                try {
+                    const res = await f(url, {
+                        method: 'POST',
+                        headers: {
+                            'User-Agent': apiConfig.edge_user_agent,
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            'Referer': url.replace(/\?doType=query&?/, '?').replace(/\?$/, ''),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: new URLSearchParams({
+                            xnm: tc.xnm,
+                            xqm: tc.xqm,
+                            ksmcdmb_id: '',
+                            kch: '',
+                            kc: '',
+                            ksrq: '',
+                            kkbm_id: '',
+                            _search: 'false',
+                            nd: String(Date.now()),
+                            'queryModel.showCount': '100',
+                            'queryModel.currentPage': '1',
+                            'queryModel.sortName': '',
+                            'queryModel.sortOrder': 'asc',
+                            time: '0',
+                        }),
+                        cache: 'no-cache',
+                        signal: AbortSignal.timeout(12000),
+                    });
+                    const text = await res.text();
+                    if (!text.trimStart().startsWith('{')) {
+                        lastDiag = `non_json(${res.status})`;
+                        break; // 该 URL 返回 HTML/无权限，直接换下一个候选 URL
+                    }
+                    endpointValidJson = true;
+                    const json = JSON.parse(text);
+                    const list = Array.isArray(json?.items) ? json.items : [];
+                    if (list.length > 0) {
+                        matched = { url, xnm: tc.xnm, xqm: tc.xqm, label: tc.label, list };
+                        break;
+                    }
+                    lastDiag = `empty(${tc.label})`;
+                } catch (err) {
+                    lastDiag = `err(${err?.name || 'fetch'})`;
+                }
+            }
+            if (matched) break;
+            if (endpointValidJson) break; // 接口有效但本学期/上学期/全学期均返回 0 条
+        }
+
+        if (!matched) {
+            console.log(`[exams] 0 items (${lastDiag}), tried=${candidateUrls.length}`);
+            return {
+                fetchedAt: new Date().toISOString(),
+                xnm: term.xnm,
+                xqm: term.xqm,
+                items: [],
+                diag: lastDiag,
+            };
+        }
+
+        // 若通过全学期兜底拉到多学期历史考试，只保留最新有考试的学年学期
+        let rawList = matched.list;
+        if (!matched.xnm && rawList.length > 0) {
+            const withTerm = rawList.filter(it => it.xnm && it.xqm);
+            if (withTerm.length > 0) {
+                const termRank = (it) => (Number(it.xnm) || 0) * 100 + ({ '3': 1, '12': 2, '16': 3 }[String(it.xqm)] || 0);
+                const maxRank = Math.max(...withTerm.map(termRank));
+                rawList = withTerm.filter(it => termRank(it) === maxRank);
+            }
+        }
+
+        const items = rawList.map((it, idx) => {
+            const rawTime = [it.ksrq, it.kssj, it.kssjmc].filter(Boolean).join(' ').trim();
+            const { dateStr, timeRange } = parseExamDateTime(rawTime);
+            return {
+                id: `exam_${it.kch_id || it.kch || idx}_${dateStr || idx}_${idx}`,
+                courseId: String(it.kch_id || it.kch || '').trim(),
+                courseName: String(it.kcmc || '').trim(),
+                dateStr,
+                timeRange,
+                rawTime,
+                room: String(it.cdmc || it.ksdd || it.cdbh || '').trim() || '待定考场',
+                seat: String(it.zwh || it.kszw || '').trim(),
+                examName: String(it.ksmc || it.ksmcdmb_mc || '期末考试').trim(),
+                credit: num(it.xf),
+            };
+        }).filter(e => e.courseName && e.dateStr);
+
+        console.log(`[exams] ok term=${matched.label} raw=${rawList.length} parsed=${items.length} sampleDates=${items.slice(0, 3).map(x => x.dateStr).join(',')}`);
+        return {
+            fetchedAt: new Date().toISOString(),
+            xnm: matched.xnm || String(rawList[0]?.xnm || term.xnm),
+            xqm: matched.xqm || String(rawList[0]?.xqm || term.xqm),
+            items,
+            diag: items.length ? 'ok' : `parsed_0_from_${rawList.length}`,
+        };
+    } catch (e) {
+        console.log('[exams] error:', e?.message || e);
+        return null;
+    }
+}
+
+export function getCurrentAcademicTerm() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth() + 1; // 1..12
+    if (m >= 8) return { xnm: String(y), xqm: '3' };
+    if (m === 1) return { xnm: String(y - 1), xqm: '3' };
+    return { xnm: String(y - 1), xqm: '12' };
+}
+
+/**
+ * 抓取学生个人课表（正方教务 kbcx/xskbcx_cxXsgrkb.html）
+ * 失败时优雅返回 null，绝不阻塞成绩查询
+ */
+export async function fetchTimetable(cookieJar, xnm = '', xqm = '') {
+    try {
+        const term = (xnm && xqm) ? { xnm: String(xnm), xqm: String(xqm) } : getCurrentAcademicTerm();
+        const f = makeFetchCookie(fetch, cookieJar);
+        const queryTerm = async (year, sem) => {
+            const res = await f(TIMETABLE_URL, {
+                method: 'POST',
+                headers: {
+                    'User-Agent': apiConfig.edge_user_agent,
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'Referer': INDEX_URL,
+                },
+                body: new URLSearchParams({
+                    xnm: year,
+                    xqm: sem,
+                    kzlx: 'ck',
+                }),
+                cache: 'no-cache',
+                signal: AbortSignal.timeout(15000),
+            });
+            const text = await res.text();
+            if (!text.trimStart().startsWith('{')) return null;
+            const json = JSON.parse(text);
+            const kbList = Array.isArray(json?.kbList) ? json.kbList : [];
+            return kbList.length ? { xnm: year, xqm: sem, kbList } : null;
+        };
+
+        let result = await queryTerm(term.xnm, term.xqm);
+        // 若当前推断学期为空（例如假期刚切换学期），尝试上一学期
+        if (!result) {
+            const prev = term.xqm === '12'
+                ? { xnm: term.xnm, xqm: '3' }
+                : { xnm: String(Number(term.xnm) - 1), xqm: '12' };
+            result = await queryTerm(prev.xnm, prev.xqm);
+        }
+        if (!result) return null;
+
+        const items = result.kbList.map((item, idx) => ({
+            id: `kb_${item.kch_id || item.kch || idx}_${item.xqj || ''}_${item.jcs || ''}_${idx}`,
+            courseId: String(item.kch_id || item.kch || '').trim(),
+            courseName: String(item.kcmc || '').trim(),
+            weekday: Number(item.xqj) || 1, // 1..7 (周一..周日)
+            slots: String(item.jcs || '').trim(), // e.g. "1-2"
+            weeks: String(item.zcd || '').trim(), // e.g. "1-16周"
+            room: String(item.cdmc || '').trim() || '待定教室',
+            teacher: String(item.xm || '').trim(),
+            credit: num(item.xf),
+            examMethod: String(item.khfsmc || '').trim(),
+        })).filter(c => c.courseName);
+
+        return items.length ? {
+            fetchedAt: new Date().toISOString(),
+            xnm: result.xnm,
+            xqm: result.xqm,
+            items,
+        } : null;
+    } catch {
+        return null;
+    }
+}
 
 /**
  * 尝试抓取学生个人培养方案各模块（专业必修/学科基础/公共必修/实践环节等）

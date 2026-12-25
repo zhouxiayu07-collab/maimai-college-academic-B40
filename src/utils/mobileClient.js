@@ -13,6 +13,8 @@ const CAPTCHA_API = 'https://wlkcard.slact.cn/ai/captcha/ids';
 const GRADE_URL = 'https://jwgl.usst.edu.cn/jwglxt/cjcx/cjcx_cxXsfxcjIndex.html?doType=query';
 const INDEX_URL = 'https://jwgl.usst.edu.cn/jwglxt/xtgl/index_initMenu.html';
 const CURRICULUM_URL = 'https://jwgl.usst.edu.cn/jwglxt/xsxy/xsxyqk_cxJxzxjhxfyqKcxz.html?gnmkdm=N105515';
+const TIMETABLE_URL = 'https://jwgl.usst.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N253508';
+const EXAM_URL = 'https://jwgl.usst.edu.cn/jwglxt/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105';
 const TRON_BASE = 'https://1906.usst.edu.cn';
 const TRON_AUTH_URL = 'https://1906.usst.edu.cn:8600/auth/realms/usst/protocol/openid-connect/auth';
 const TRON_TOKEN_URL = 'https://1906.usst.edu.cn:8600/auth/realms/usst/protocol/openid-connect/token';
@@ -282,13 +284,15 @@ async function fetchTronClassNative(expectedStudentId) {
                 if (!hwActs.length) return { total: 0, submitted: 0, onTime: 0, late: 0, missed: 0, allSubmitted: false, allOnTime: false, hwSyncBadge: null, avgScore: null };
                 const states = await mapLimit(hwActs, 4, async (act) => {
                     const actId = Number(act?.id || 0);
-                    if (!actId) return { submitted: false, onTime: false, late: false, leadHours: null, score: null };
-                    const deadline = act?.end_time || act?.deadline || act?.due_date || null;
+                    const title = String(act?.title || act?.name || '').trim();
+                    const startAt = act?.start_time || act?.created_at || act?.publish_time || null;
+                    const endAt = act?.end_time || act?.deadline || act?.due_date || null;
+                    if (!actId) return { id: 0, title, startAt, endAt, submitted: false, onTime: false, late: false, leadHours: null, score: null };
                     try {
                         const sub = await tronGet(`/api/course/activities/${actId}/students/${uid}/submission`);
-                        return parseSub(sub, deadline);
+                        return { id: actId, title, startAt, endAt, ...parseSub(sub, endAt) };
                     } catch {
-                        return { submitted: false, onTime: false, late: false, leadHours: null, score: null };
+                        return { id: actId, title, startAt, endAt, submitted: false, onTime: false, late: false, leadHours: null, score: null };
                     }
                 });
                 let submitted = 0, onTime = 0, late = 0, early1d = 0, early2d = 0, withDeadline = 0;
@@ -315,6 +319,14 @@ async function fetchTronClassNative(expectedStudentId) {
                         : (withDeadline === total && early1d === total)
                             ? 'FS'
                             : 'SYNC';
+                const items = states.filter(Boolean).map(s => ({
+                    id: s.id,
+                    title: s.title || '课后作业',
+                    startAt: s.startAt || null,
+                    endAt: s.endAt || null,
+                    submitted: Boolean(s.submitted),
+                    late: Boolean(s.late),
+                }));
                 return {
                     total,
                     submitted,
@@ -325,6 +337,7 @@ async function fetchTronClassNative(expectedStudentId) {
                     allOnTime: allSubmitted && late === 0,
                     hwSyncBadge,
                     avgScore: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
+                    items,
                 };
             } catch {
                 return null;
@@ -477,7 +490,15 @@ function matchAttendance(built, tronResult) {
             };
         }
     }
-    return { ok: true, source: 'tronclass', summary: { ...tronResult.summary, matchedCount }, byCourseKey, detailsByCourseKey };
+    const tronCourses = tronResult.courses.map(tc => ({
+        courseId: tc.courseId,
+        courseName: tc.courseName,
+        normName: tc.normName,
+        termHint: tc.termHint,
+        homework: tc.homework || null,
+        exams: tc.exams || null,
+    }));
+    return { ok: true, source: 'tronclass', summary: { ...tronResult.summary, matchedCount }, byCourseKey, detailsByCourseKey, tronCourses };
 }
 
 export async function clearNativeCookies() {
@@ -546,6 +567,164 @@ async function fetchGradesAndExtrasNative(username) {
         }
     } catch {}
 
+    let timetable = null;
+    try {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = now.getMonth() + 1;
+        const primary = m >= 8 ? { xnm: String(y), xqm: '3' } : (m === 1 ? { xnm: String(y - 1), xqm: '3' } : { xnm: String(y - 1), xqm: '12' });
+        const queryKb = async (term) => {
+            const kbRes = await CapacitorHttp.post({
+                url: TIMETABLE_URL,
+                headers: {
+                    'User-Agent': UA,
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    Referer: INDEX_URL,
+                },
+                data: new URLSearchParams({ xnm: term.xnm, xqm: term.xqm, kzlx: 'ck' }).toString(),
+            });
+            const kbData = typeof kbRes.data === 'string' ? JSON.parse(kbRes.data) : kbRes.data;
+            const list = Array.isArray(kbData?.kbList) ? kbData.kbList : [];
+            return list.length ? { ...term, list } : null;
+        };
+        let kb = await queryKb(primary);
+        if (!kb) {
+            const prev = primary.xqm === '12'
+                ? { xnm: primary.xnm, xqm: '3' }
+                : { xnm: String(Number(primary.xnm) - 1), xqm: '12' };
+            kb = await queryKb(prev);
+        }
+        if (kb) {
+            const items = kb.list.map((item, idx) => ({
+                id: `kb_${item.kch_id || item.kch || idx}_${item.xqj || ''}_${item.jcs || ''}_${idx}`,
+                courseId: String(item.kch_id || item.kch || '').trim(),
+                courseName: String(item.kcmc || '').trim(),
+                weekday: Number(item.xqj) || 1,
+                slots: String(item.jcs || '').trim(),
+                weeks: String(item.zcd || '').trim(),
+                room: String(item.cdmc || '').trim() || '待定教室',
+                teacher: String(item.xm || '').trim(),
+                credit: num(item.xf),
+                examMethod: String(item.khfsmc || '').trim(),
+            })).filter(c => c.courseName);
+            if (items.length) {
+                timetable = { fetchedAt: new Date().toISOString(), xnm: kb.xnm, xqm: kb.xqm, items };
+            }
+        }
+    } catch {}
+
+    let exams = null;
+    try {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = now.getMonth() + 1;
+        const primary = m >= 8 ? { xnm: String(y), xqm: '3' } : (m === 1 ? { xnm: String(y - 1), xqm: '3' } : { xnm: String(y - 1), xqm: '12' });
+        const prev = primary.xqm === '12'
+            ? { xnm: primary.xnm, xqm: '3' }
+            : { xnm: String(Number(primary.xnm) - 1), xqm: '12' };
+
+        const candidateUrls = [];
+        try {
+            const menuRes = await CapacitorHttp.get({ url: INDEX_URL, headers: { 'User-Agent': UA } });
+            const menuHtml = typeof menuRes.data === 'string' ? menuRes.data : '';
+            const re = /clickMenu\s*\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]*kscx[^'"]*)['"]/gi;
+            let mm;
+            while ((mm = re.exec(menuHtml)) !== null) {
+                const gn = mm[1].trim();
+                const p = mm[2].trim();
+                const base = p.startsWith('http') ? p : `https://jwgl.usst.edu.cn/jwglxt${p.startsWith('/') ? '' : '/'}${p}`;
+                const sep = base.includes('?') ? '&' : '?';
+                candidateUrls.push(`${base}${sep}doType=query&gnmkdm=${encodeURIComponent(gn)}`);
+                candidateUrls.push(`${base}${sep}doType=query`);
+            }
+        } catch {}
+        candidateUrls.push('https://jwgl.usst.edu.cn/jwglxt/kwgl/kscx_cxXsksxxIndex.html?doType=query');
+        candidateUrls.push(EXAM_URL);
+        const uniqueUrls = [...new Set(candidateUrls)];
+        const termCandidates = [primary, prev, { xnm: '', xqm: '' }];
+
+        let matched = null;
+        for (const url of uniqueUrls) {
+            let validJson = false;
+            for (const tc of termCandidates) {
+                try {
+                    const exRes = await CapacitorHttp.post({
+                        url,
+                        headers: {
+                            'User-Agent': UA,
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            Referer: url.replace(/\?doType=query&?/, '?').replace(/\?$/, ''),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        data: new URLSearchParams({
+                            xnm: tc.xnm,
+                            xqm: tc.xqm,
+                            ksmcdmb_id: '',
+                            kch: '',
+                            kc: '',
+                            ksrq: '',
+                            kkbm_id: '',
+                            _search: 'false',
+                            nd: String(Date.now()),
+                            'queryModel.showCount': '100',
+                            'queryModel.currentPage': '1',
+                            'queryModel.sortName': '',
+                            'queryModel.sortOrder': 'asc',
+                            time: '0',
+                        }).toString(),
+                    });
+                    const rawText = typeof exRes.data === 'string' ? exRes.data : JSON.stringify(exRes.data || '');
+                    if (!rawText.trimStart().startsWith('{')) break;
+                    validJson = true;
+                    const exData = JSON.parse(rawText);
+                    const list = Array.isArray(exData?.items) ? exData.items : [];
+                    if (list.length > 0) {
+                        matched = { ...tc, list };
+                        break;
+                    }
+                } catch {}
+            }
+            if (matched || validJson) break;
+        }
+
+        if (matched) {
+            let rawList = matched.list;
+            if (!matched.xnm && rawList.length > 0) {
+                const withTerm = rawList.filter(it => it.xnm && it.xqm);
+                if (withTerm.length > 0) {
+                    const termRank = (it) => (Number(it.xnm) || 0) * 100 + ({ '3': 1, '12': 2, '16': 3 }[String(it.xqm)] || 0);
+                    const maxRank = Math.max(...withTerm.map(termRank));
+                    rawList = withTerm.filter(it => termRank(it) === maxRank);
+                }
+            }
+            const items = rawList.map((it, idx) => {
+                const rawTime = [it.ksrq, it.kssj, it.kssjmc].filter(Boolean).join(' ').trim();
+                const dm = rawTime.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+                const tm = rawTime.match(/(\d{1,2}:\d{2})\s*[-~至]\s*(\d{1,2}:\d{2})/);
+                const dateStr = dm ? `${dm[1]}-${String(dm[2]).padStart(2, '0')}-${String(dm[3]).padStart(2, '0')}` : '';
+                const timeRange = tm ? `${tm[1].padStart(5, '0')}-${tm[2].padStart(5, '0')}` : '08:30-10:30';
+                return {
+                    id: `exam_${it.kch_id || it.kch || idx}_${dateStr || idx}_${idx}`,
+                    courseId: String(it.kch_id || it.kch || '').trim(),
+                    courseName: String(it.kcmc || '').trim(),
+                    dateStr,
+                    timeRange,
+                    rawTime,
+                    room: String(it.cdmc || it.ksdd || it.cdbh || '').trim() || '待定考场',
+                    seat: String(it.zwh || it.kszw || '').trim(),
+                    examName: String(it.ksmc || it.ksmcdmb_mc || '期末考试').trim(),
+                    credit: num(it.xf),
+                };
+            }).filter(e => e.courseName && e.dateStr);
+            exams = {
+                fetchedAt: new Date().toISOString(),
+                xnm: matched.xnm || String(rawList[0]?.xnm || primary.xnm),
+                xqm: matched.xqm || String(rawList[0]?.xqm || primary.xqm),
+                items,
+            };
+        }
+    } catch {}
+
     const built = buildGradeReport(rawItems);
     const tronRaw = await fetchTronClassNative(username);
     const attendance = matchAttendance(built, tronRaw);
@@ -555,6 +734,8 @@ async function fetchGradesAndExtrasNative(username) {
         studentName: built.studentName,
         fetchedAt: new Date().toISOString(),
         curriculum,
+        timetable,
+        exams,
         attendance,
         ...built,
     };

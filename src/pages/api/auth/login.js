@@ -1,6 +1,6 @@
 import IdsSso from "@/utils/ids_sso";
 import JwglLogin from "@/utils/jwgl_login";
-import { fetchRawGrades, fetchCurriculumPlan, buildGradeReport } from "@/utils/grades";
+import { fetchRawGrades, fetchCurriculumPlan, fetchTimetable, fetchExamSchedule, buildGradeReport } from "@/utils/grades";
 import { fetchTronClassAttendance, matchAttendanceToReport } from "@/utils/tronclass";
 
 // 轻量内存限流：单 IP 每 5 分钟最多 15 次登录尝试
@@ -62,9 +62,11 @@ export default async function handler(req, res) {
             [, cookieJar] = await new IdsSso().loginIntoJwgl(u, p);
         }
 
-        const [raw, curriculum, tronAttendance] = await Promise.all([
+        const [raw, curriculum, timetable, exams, tronAttendance] = await Promise.all([
             fetchRawGrades(cookieJar, '', ''),
             fetchCurriculumPlan(cookieJar),
+            fetchTimetable(cookieJar),
+            fetchExamSchedule(cookieJar),
             fetchTronClassAttendance(cookieJar, u).catch(err => ({
                 ok: false,
                 source: 'tronclass',
@@ -79,6 +81,8 @@ export default async function handler(req, res) {
             studentName,
             fetchedAt: new Date().toISOString(),
             curriculum,
+            timetable,
+            exams,
             attendance,
             ...built,
         };

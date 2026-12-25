@@ -8,12 +8,11 @@ import {
     getProfile,
     getStoredReport, saveStoredReport,
     getB50Prefs, saveB50Prefs,
-    getTheme, saveTheme,
 } from '@/utils/storage';
 import { isNativeMobile, fetchImageDataUrlNative, saveAndSharePngNative } from '@/utils/mobileClient';
 import ASSET_MANIFEST from '../../../public/assets/manifest.json';
 
-const AP_GPA_THRESHOLD = 4.5; // 固定满绩线 4.5（95 分）
+const AP_GPA_THRESHOLD = 4.5;
 
 function loadImageFromSrc(src) {
     return new Promise((resolve) => {
@@ -40,7 +39,6 @@ function loadImageFromSrc(src) {
 
 export default function B50Page() {
     const canvasRef = useRef(null);
-    const [theme, setTheme] = useState('dark');
     const [report, setReport] = useState(null);
     const [status, setStatus] = useState('正在读取成绩数据…');
     const [playerName, setPlayerName] = useState('USSTer');
@@ -66,7 +64,6 @@ export default function B50Page() {
 
     const applyRandomAssets = async (mf, keepUserAvatar = false, forcedPlateUrl = '', forcedIconUrl = '') => {
         if (!mf) return;
-        // 优先使用用户选定的姓名框（含已解锁真段位姓名框）或外部 URL，否则随机装饰框
         const plateUrl = forcedPlateUrl || pickRandom(mf.plates);
         const iconUrl = keepUserAvatar ? null : (forcedIconUrl || pickRandom(mf.icons));
         const partnerUrls = Array.isArray(mf.partners) ? mf.partners : [];
@@ -93,12 +90,9 @@ export default function B50Page() {
                 document.fonts.ready,
             ]).then(() => setFontsReady(true));
         }
-        setTheme(getTheme());
-        // 固定使用浅粉色主题（cherry），不再随机切换其他背景色
         setPlateThemeId('cherry');
         setStyleSeed(Math.floor(Math.random() * 900000) + 100000);
 
-        // 读取用户中心保存的头像与姓名（绝不显示学号）
         const prof = getProfile();
         if (prof.nickname && !/^\d{8,}$/.test(prof.nickname.trim())) setPlayerName(prof.nickname);
         if (prof.titleText) setTitleText(prof.titleText);
@@ -110,7 +104,6 @@ export default function B50Page() {
             });
         }
 
-        // 读取用户在用户中心配置的考勤、倍率、佩戴牌子、展示开关与当期学期
         const prefs = getB50Prefs();
         if (prefs.attendanceMap) setAttendanceMap(prefs.attendanceMap);
         if (prefs.multiplierMap) setMultiplierMap(prefs.multiplierMap);
@@ -119,15 +112,12 @@ export default function B50Page() {
         if (prefs.equippedTitleId) setEquippedTitleId(prefs.equippedTitleId);
         setShowPlate(prefs.showPlate !== false);
 
-        // 加载中间分割条「10」吉祥物立绘
         loadImageFromSrc('/assets/divider_mascot_10.png').then(img => {
             if (img) setImages(prev => ({ ...prev, dividerChara: img }));
         });
 
-        // 出图前加载用户选定的姓名框/头像，未指定时自动随机搭配（直接读取静态打包的 manifest，无需 fetch）
         applyRandomAssets(ASSET_MANIFEST, userHasAv, prefs.selectedPlateUrl || '', prefs.selectedIconUrl || '');
 
-        // 优先使用登录抓取到的成绩，其次回退到本地预览文件
         const cached = getStoredReport();
         if (cached?.semesters?.length) {
             setReport(cached);
@@ -136,7 +126,6 @@ export default function B50Page() {
             setStatus(`已加载成绩（${count} 门课）`);
             return;
         }
-
         setStatus('暂无成绩，请先前往登录页获取或导入 JSON');
     }, []);
 
@@ -189,14 +178,6 @@ export default function B50Page() {
         return () => window.removeEventListener('capacitor-back', onBack);
     }, [zoomSrc]);
 
-    const dark = theme === 'dark';
-
-    const toggleTheme = () => {
-        const next = dark ? 'light' : 'dark';
-        setTheme(next);
-        saveTheme(next);
-    };
-
     const handleDownload = async () => {
         if (!canvasRef.current) return;
         const url = canvasRef.current.toDataURL('image/png');
@@ -236,134 +217,129 @@ export default function B50Page() {
     };
 
     return (
-        <div className={`min-h-screen flex flex-col transition-colors ${
-            dark ? 'bg-[#14141a] text-slate-100' : 'bg-gradient-to-br from-[#fdf2f8] via-[#f5f7ff] to-[#f0f9ff] text-slate-800'
-        }`}>
-            {/* 顶部栏 */}
-            <header className={`h-14 px-3 flex items-center justify-between border-b backdrop-blur-md ${
-                dark ? 'bg-[#1a1a22]/90 border-[#262733]' : 'bg-white/85 border-slate-200/80 shadow-sm shadow-slate-200/40'
-            }`}>
+        <div className="min-h-screen w-full b40-sky-bg text-slate-900 flex flex-col">
+            {/* 统一纯色扁平顶栏 */}
+            <header className="h-13 px-3 md:px-5 bg-[#1e293b] text-white border-b-2 border-[#4f46e5] flex items-center justify-between sticky top-0 z-30">
                 <Link
                     href="/"
-                    className={`flex items-center gap-1 text-sm font-semibold px-2.5 py-1.5 rounded-lg transition ${
-                        dark ? 'text-slate-200 hover:bg-white/10' : 'text-slate-700 hover:bg-slate-100'
-                    }`}
+                    className="px-3 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-black transition"
                 >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M15 18l-6-6 6-6" />
-                    </svg>
-                    用户中心
+                    ‹ 课表跑图
                 </Link>
-                <span className="text-[15px] font-bold tracking-wide">USST · ACADEMIC B40</span>
+                <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-sm bg-[#facc15] text-slate-900 text-xs font-black">
+                        BEST 40
+                    </span>
+                    <span className="text-sm font-black tracking-wide hidden sm:inline">USST · ACADEMIC B40</span>
+                </div>
                 <button
-                    onClick={toggleTheme}
-                    className={`w-9 h-9 rounded-full flex items-center justify-center border ${
-                        dark ? 'bg-[#252636] border-[#36384e] text-indigo-300' : 'bg-slate-50 border-slate-200 text-amber-500'
-                    }`}
+                    type="button"
+                    onClick={handleDownload}
+                    disabled={!b50Data}
+                    className="px-3 py-1 rounded bg-[#facc15] hover:bg-amber-300 text-slate-900 text-xs font-black disabled:opacity-40 cursor-pointer transition"
                 >
-                    {dark ? '☾' : '☀'}
+                    导出 PNG
                 </button>
             </header>
 
-            <div className="flex-1 max-w-[1620px] w-full mx-auto p-4 md:p-5 grid grid-cols-1 xl:grid-cols-[340px_1fr] gap-5 items-start">
-                {/* 左侧精简导出面板 */}
-                <aside className={`xl:sticky xl:top-4 rounded-2xl border p-5 space-y-4 ${
-                    dark ? 'bg-[#20212b] border-[#2e3040] shadow-xl' : 'bg-white/90 backdrop-blur border-slate-200/80 shadow-lg shadow-slate-200/70'
-                }`}>
-                    <div>
-                        <h1 className="text-lg font-black tracking-tight">USST · ACADEMIC B40</h1>
-                        <p className={`text-xs mt-1 ${dark ? 'text-slate-400' : 'text-slate-500'}`}>{status}</p>
-                    </div>
-
-                    {b50Data && (
-                        <div className="space-y-2.5">
-                            <div className="rounded-xl bg-gradient-to-r from-[#454aa8] via-[#6d5ce7] to-[#ec4899] text-white px-4 py-3 flex items-center justify-between shadow">
-                                <div>
-                                    <div className="text-[11px] opacity-90 font-semibold">USST RATING · {b50Data.dan.label}</div>
-                                    <div className="text-3xl font-black font-mono leading-tight">{b50Data.totalRating}</div>
-                                </div>
-                                <div className="text-right text-xs opacity-90 font-semibold">
-                                    <div>GPA {Number(b50Data.gpa || 0).toFixed(2)}</div>
-                                    <div>{b50Data.totalCredit} 学分</div>
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2.5 text-center">
-                                <div className={`rounded-xl border p-2.5 ${dark ? 'bg-[#1a1b24] border-[#2e3040]' : 'bg-purple-50 border-purple-100'}`}>
-                                    <div className={`text-[11px] font-semibold ${dark ? 'text-indigo-300' : 'text-purple-600'}`}>
-                                        往期 B30 ({b50Data.b35.length}/30)
-                                    </div>
-                                    <div className="text-lg font-black font-mono">{b50Data.b35Rating}</div>
-                                </div>
-                                <div className={`rounded-xl border p-2.5 ${dark ? 'bg-[#1a1b24] border-[#2e3040]' : 'bg-sky-50 border-sky-100'}`}>
-                                    <div className={`text-[11px] font-semibold ${dark ? 'text-sky-300' : 'text-sky-600'}`}>
-                                        当期 B10 ({b50Data.b15.length}/10)
-                                    </div>
-                                    <div className="text-lg font-black font-mono">{b50Data.b15Rating}</div>
-                                </div>
-                            </div>
+            <div className="flex-1 max-w-[1440px] w-full mx-auto p-3 md:p-5 grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5 items-start">
+                {/* 左侧纯色扁平操作面板 */}
+                <aside className="lg:sticky lg:top-16 rounded-lg flat-card bg-white overflow-hidden">
+                    <div className="bg-[#4f46e5] px-4 py-3 text-center">
+                        <div className="text-xl font-black italic tracking-wider text-white leading-none">
+                            BEST 40 RECORD
                         </div>
-                    )}
-
-                    <div className="flex gap-2">
-                        <button
-                            onClick={handleDownload}
-                            disabled={!b50Data}
-                            className="flex-1 rounded-xl bg-gradient-to-r from-[#4046a8] via-[#5c5ad4] to-[#7c3aed] text-white font-bold py-2.5 shadow hover:brightness-110 disabled:opacity-40"
-                        >
-                            导出高清 PNG
-                        </button>
-                        <label className={`cursor-pointer rounded-xl px-3 py-2.5 text-sm font-semibold border ${
-                            dark ? 'bg-[#2a2b36] border-[#3a3c4f] text-slate-200 hover:bg-[#323446]' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-                        }`}>
-                            导入 JSON
-                            <input type="file" accept=".json" onChange={handleImportJson} className="hidden" />
-                        </label>
+                        <div className="inline-block mt-1 px-2 py-0.5 rounded-sm bg-slate-900/80 text-[#facc15] text-[10px] font-black tracking-[0.18em]">
+                            学业成绩海报生成
+                        </div>
                     </div>
 
-                    {b50Data?.allTerms?.length > 0 && (
-                        <div className="space-y-1.5">
-                            <label className={`text-xs font-bold flex items-center gap-1.5 ${dark ? 'text-slate-300' : 'text-slate-600'}`}>
-                                <span className="w-1 h-3 rounded bg-indigo-400" />
-                                当期 B10 学期
-                            </label>
-                            <select
-                                value={activeTerm}
-                                onChange={e => setActiveTerm(e.target.value)}
-                                className={`w-full rounded-xl border px-3 py-2 text-sm outline-none ${
-                                    dark ? 'bg-[#2a2b36] border-[#37394a] text-white' : 'bg-slate-50 border-slate-200'
-                                }`}
+                    <div className="p-4 space-y-3.5">
+                        <p className="text-xs font-bold text-slate-500 text-center">{status}</p>
+
+                        {b50Data && (
+                            <div className="space-y-2.5">
+                                <div className="rounded-lg bg-[#1e293b] text-white px-4 py-3 flex items-center justify-between">
+                                    <div>
+                                        <div className="text-[10.5px] text-[#facc15] font-black">USST RATING · {b50Data.dan.label}</div>
+                                        <div className="text-3xl font-black font-mono leading-tight">{b50Data.totalRating}</div>
+                                    </div>
+                                    <div className="text-right text-xs font-bold text-slate-200">
+                                        <div>GPA {Number(b50Data.gpa || 0).toFixed(2)}</div>
+                                        <div>{b50Data.totalCredit} 学分</div>
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-2 rounded-lg overflow-hidden border border-slate-200 divide-x divide-slate-200 text-center">
+                                    <div className="bg-[#eef2ff] p-2">
+                                        <div className="text-[10.5px] font-bold text-indigo-700">
+                                            往期 B30 ({b50Data.b35.length}/30)
+                                        </div>
+                                        <div className="text-lg font-black font-mono text-slate-900">{b50Data.b35Rating}</div>
+                                    </div>
+                                    <div className="bg-[#ecfdf5] p-2">
+                                        <div className="text-[10.5px] font-bold text-emerald-700">
+                                            当期 B10 ({b50Data.b15.length}/10)
+                                        </div>
+                                        <div className="text-lg font-black font-mono text-slate-900">{b50Data.b15Rating}</div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="flex gap-2">
+                            <button
+                                type="button"
+                                onClick={handleDownload}
+                                disabled={!b50Data}
+                                className="flex-1 rounded-md bg-[#4f46e5] hover:bg-[#4338ca] text-white font-black text-xs py-2.5 disabled:opacity-40 cursor-pointer transition"
                             >
-                                {b50Data.allTerms.map(t => <option key={t} value={t}>{t}</option>)}
-                            </select>
+                                导出高清 PNG
+                            </button>
+                            <label className="cursor-pointer rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2.5 text-xs font-black text-slate-800 transition">
+                                导入 JSON
+                                <input type="file" accept=".json" onChange={handleImportJson} className="hidden" />
+                            </label>
                         </div>
-                    )}
+
+                        {b50Data?.allTerms?.length > 0 && (
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                                    <span className="w-1.5 h-3 rounded-sm bg-[#4f46e5]" />
+                                    当期 B10 学期
+                                </label>
+                                <select
+                                    value={activeTerm}
+                                    onChange={e => setActiveTerm(e.target.value)}
+                                    className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-[#4f46e5] focus:bg-white"
+                                >
+                                    {b50Data.allTerms.map(t => <option key={t} value={t}>{t}</option>)}
+                                </select>
+                            </div>
+                        )}
+                    </div>
                 </aside>
 
-                {/* 右侧画布预览 */}
-                <main className={`rounded-2xl border p-3 md:p-4 flex flex-col items-center ${
-                    dark ? 'bg-[#1a1b24] border-[#2e3040] shadow-xl' : 'bg-white/90 backdrop-blur border-slate-200/80 shadow-lg shadow-slate-200/70'
-                }`}>
+                {/* 右侧高清画布预览 */}
+                <main className="rounded-lg flat-card bg-white p-3 md:p-4 flex flex-col items-center">
                     <canvas
                         ref={canvasRef}
                         onClick={() => canvasRef.current && setZoomSrc(canvasRef.current.toDataURL('image/png'))}
-                        className="w-full max-w-[1000px] h-auto rounded-xl shadow-md cursor-zoom-in"
+                        className="w-full max-w-[1000px] h-auto rounded border border-slate-200 cursor-zoom-in"
                     />
-                    <p className={`mt-2 text-[11px] ${dark ? 'text-slate-400' : 'text-slate-500'}`}>点击成图可放大查看细节</p>
-                    {zoomSrc && (
-                        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm overflow-auto">
-                            <button
-                                onClick={() => setZoomSrc('')}
-                                aria-label="关闭"
-                                className="fixed top-3 right-3 z-[61] w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white text-lg flex items-center justify-center"
-                            >
-                                ✕
-                            </button>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={zoomSrc} alt="USST ACADEMIC B40" className="block max-w-none w-[1400px] md:w-[1600px] mx-auto" onClick={() => setZoomSrc('')} />
-                        </div>
-                    )}
+                    <p className="mt-2.5 text-[11px] font-bold text-slate-500">
+                        点击成绩海报可全屏放大查看
+                    </p>
                 </main>
             </div>
+
+            {zoomSrc && (
+                <div
+                    onClick={() => setZoomSrc('')}
+                    className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 cursor-zoom-out"
+                >
+                    <img src={zoomSrc} alt="B40 高清预览" className="max-w-full max-h-full rounded-xl shadow-2xl" />
+                </div>
+            )}
         </div>
     );
 }
