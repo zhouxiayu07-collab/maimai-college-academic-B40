@@ -29,6 +29,7 @@ import {
     buildWeeklyAreas,
     calcTermStartForWeek,
     computeDayTrackLayout,
+    findActiveOrNextTarget,
     getLiveTimeInfo,
     getWeekSummaryList,
     pickRewardForCourse,
@@ -36,9 +37,51 @@ import {
 } from '@/utils/timetable';
 import { DressModal, ChallengeAndTuneModal, AccountSyncModal } from '@/components/PlayerModals';
 import CourseDetailTabCard from '@/components/CourseDetailTabCard';
+import CourseJacketArt from '@/components/CourseJacketArt';
 import ASSET_MANIFEST from '../../public/assets/manifest.json';
 
 const isChallenge = (c) => Boolean(c && (c.challengeType === 'quiz' || c.challengeType === 'hw'));
+
+const WEEK_GRID_BANDS = [
+    { id: 'b1', label: '1-2', sub: '08:00' },
+    { id: 'b2', label: '3-5', sub: '09:45' },
+    { id: 'b3', label: '6-7', sub: '13:00' },
+    { id: 'b4', label: '8-10', sub: '14:45' },
+    { id: 'b5', label: '11-13', sub: '18:00' },
+];
+
+function getCourseBandIndex(course) {
+    const m = String(course?.slot || '').match(/(\d+)/);
+    if (m) {
+        const s = Number(m[1]);
+        if (s <= 2) return 0;
+        if (s <= 5) return 1;
+        if (s <= 7) return 2;
+        if (s <= 10) return 3;
+        return 4;
+    }
+    const tm = String(course?.time || '').match(/(\d{1,2}):(\d{2})/);
+    if (tm) {
+        const mins = Number(tm[1]) * 60 + Number(tm[2]);
+        if (mins < 9 * 60 + 30) return 0;
+        if (mins < 12 * 60 + 30) return 1;
+        if (mins < 14 * 60 + 30) return 2;
+        if (mins < 17 * 60 + 30) return 3;
+        return 4;
+    }
+    return 0;
+}
+
+function findBestActiveCourseIdx(courses) {
+    if (!courses || !courses.length) return 0;
+    const nowIdx = courses.findIndex(c => c.status === 'now');
+    if (nowIdx >= 0) return nowIdx;
+    const upcomingIdx = courses.findIndex(c => c.status !== 'clear' && !c.hasEnded);
+    if (upcomingIdx >= 0) return upcomingIdx;
+    const unclaimedIdx = courses.findIndex(c => c.status !== 'clear');
+    if (unclaimedIdx >= 0) return unclaimedIdx;
+    return 0;
+}
 
 export default function HomeTimetableHubPage() {
     const router = useRouter();
@@ -69,6 +112,10 @@ export default function HomeTimetableHubPage() {
     const [clockTick, setClockTick] = useState(0);
     const [activeDayIdx, setActiveDayIdx] = useState(0);
     const [selectedNodeByDay, setSelectedNodeByDay] = useState({});
+    const [viewMode, setViewMode] = useState('track'); // 'track' (跑图) | 'week' (周表)
+    const pendingFocusTodayRef = useRef(true);
+    const pendingFocusCourseRef = useRef(null);
+    const pendingFocusExamRef = useRef(false);
 
     // 弹窗状态
     const [weekModalOpen, setWeekModalOpen] = useState(false);
@@ -83,12 +130,13 @@ export default function HomeTimetableHubPage() {
 
     // 自由添加课程表单状态
     const [formDay, setFormDay] = useState('mon');
-    const [formSlot, setFormSlot] = useState('1-2|08:00-09:35');
+    const [formSlot, setFormSlot] = useState('1-2|08:00-09:25');
     const [formName, setFormName] = useState('');
     const [formRoom, setFormRoom] = useState('');
     const [formIcon, setFormIcon] = useState('math');
     const [formTier, setFormTier] = useState('REMASTER|14.5|#9333ea');
     const [formChallenge, setFormChallenge] = useState('none');
+    const [formError, setFormError] = useState('');
 
     // 纯 GPU translate3d 轮播与 7 日胶囊滑块 refs（零 scroll-snap 冲突、零过冲）
     const dayBtnRefs = useRef([]);
@@ -156,6 +204,9 @@ export default function HomeTimetableHubPage() {
         weekRelation,
         isBossWeek,
         examTotalCount,
+        examSummary,
+        weeklyStats,
+        maxWeeks: termMaxWeeks,
         weekRangeText,
         weekPhaseLabel,
     } = useMemo(() => {
@@ -168,12 +219,20 @@ export default function HomeTimetableHubPage() {
         [report, ttState]
     );
 
+    const maxWeeks = termMaxWeeks || weekSummaryList.length || 20;
+
     const selectWeek = (weekNum) => {
-        const clamped = weekNum === 0 ? 0 : Math.max(1, Math.min(20, weekNum));
+        const clamped = weekNum === 0 ? 0 : Math.max(1, Math.min(maxWeeks, weekNum));
         setTtState(saveTimetableState({ selectedWeek: clamped }));
     };
 
-    const maxWeeks = weekSummaryList.length || 20;
+    const jumpToExamWeek = (weekNum) => {
+        if (!weekNum) return;
+        pendingFocusExamRef.current = true;
+        setViewMode('track');
+        selectWeek(weekNum);
+    };
+
     const firstExamWeek = useMemo(
         () => weekSummaryList.find(w => w.examCount > 0)?.week || null,
         [weekSummaryList]
@@ -185,7 +244,7 @@ export default function HomeTimetableHubPage() {
     };
 
     const calibrateCurrentWeek = (weekNum) => {
-        const nextStart = calcTermStartForWeek(weekNum);
+        const nextStart = calcTermStartForWeek(weekNum, maxWeeks);
         setTtState(saveTimetableState({ termStartDate: nextStart, selectedWeek: weekNum }));
         setWeekModalOpen(false);
     };
@@ -248,11 +307,94 @@ export default function HomeTimetableHubPage() {
         updatePillPosition(nextIdx);
     }, [areas.length, updatePillPosition]);
 
+    const todayIdx = useMemo(() => {
+        void clockTick;
+        return getLiveTimeInfo().dayIdx;
+    }, [clockTick]);
+
+    const jumpToTodayAndActiveClass = useCallback(() => {
+        const target = findActiveOrNextTarget(areas);
+        const liveDayIdx = target.dayIdx;
+        pendingFocusTodayRef.current = true;
+        setViewMode('track');
+        if (effectiveWeek !== currentWeek) {
+            setTtState(saveTimetableState({ selectedWeek: currentWeek }));
+        }
+        scrollToDay(liveDayIdx);
+        if (effectiveWeek === currentWeek && areas[liveDayIdx]) {
+            const day = areas[liveDayIdx];
+            setSelectedNodeByDay(prev => ({ ...prev, [day.id]: target.courseIdx }));
+            pendingFocusTodayRef.current = false;
+        }
+    }, [effectiveWeek, currentWeek, areas, scrollToDay]);
+
+    useEffect(() => {
+        if (!mounted || !areas.length) return;
+        if (pendingFocusTodayRef.current && effectiveWeek === currentWeek) {
+            const target = findActiveOrNextTarget(areas);
+            const day = areas[target.dayIdx];
+            if (day) {
+                setActiveDayIdx(target.dayIdx);
+                setSelectedNodeByDay(prev => ({ ...prev, [day.id]: target.courseIdx }));
+            }
+            pendingFocusTodayRef.current = false;
+        }
+        if (pendingFocusExamRef.current) {
+            let targetDayIdx = examSummary?.nextExam?.dayIdx;
+            if (targetDayIdx == null || !areas[targetDayIdx]?.courses?.length) {
+                targetDayIdx = areas.findIndex(d => d.courses.some(c => c.isBoss || c.isExam));
+            }
+            if (targetDayIdx < 0) {
+                targetDayIdx = areas.findIndex(d => d.courses.length > 0);
+            }
+            if (targetDayIdx >= 0 && areas[targetDayIdx]) {
+                const day = areas[targetDayIdx];
+                const examIdx = day.courses.findIndex(c => c.isBoss || c.isExam);
+                const courseIdx = examIdx >= 0 ? examIdx : 0;
+                setActiveDayIdx(targetDayIdx);
+                setSelectedNodeByDay(prev => ({ ...prev, [day.id]: courseIdx }));
+            }
+            pendingFocusExamRef.current = false;
+        }
+        if (pendingFocusCourseRef.current) {
+            const { dayId, courseId } = pendingFocusCourseRef.current;
+            const dIdx = areas.findIndex(a => a.id === dayId);
+            if (dIdx >= 0) {
+                const cIdx = areas[dIdx].courses.findIndex(c => c.id === courseId);
+                if (cIdx >= 0) {
+                    setActiveDayIdx(dIdx);
+                    setSelectedNodeByDay(prev => ({ ...prev, [dayId]: cIdx }));
+                    pendingFocusCourseRef.current = null;
+                }
+            }
+        }
+    }, [mounted, areas, effectiveWeek, currentWeek, examSummary]);
+
     useEffect(() => {
         const onKey = (e) => {
+            if (e.key === 'Escape') {
+                if (rewardModal) { setRewardModal(null); e.preventDefault(); return; }
+                if (weekModalOpen) { setWeekModalOpen(false); e.preventDefault(); return; }
+                if (addOpen) { setAddOpen(false); e.preventDefault(); return; }
+                if (bagOpen) { setBagOpen(false); e.preventDefault(); return; }
+                if (dressOpen) { setDressOpen(false); e.preventDefault(); return; }
+                if (challengeOpen) { setChallengeOpen(false); e.preventDefault(); return; }
+                if (accountOpen) { setAccountOpen(false); e.preventDefault(); return; }
+                return;
+            }
             if (addOpen || bagOpen || rewardModal || dressOpen || challengeOpen || accountOpen || weekModalOpen) return;
             const tag = e.target?.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            if (viewMode === 'week') {
+                if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    stepWeek(-1);
+                } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    stepWeek(1);
+                }
+                return;
+            }
             if (e.key === 'ArrowLeft') {
                 e.preventDefault();
                 scrollToDay(activeDayIdx - 1);
@@ -264,7 +406,7 @@ export default function HomeTimetableHubPage() {
                 if (!curDay || !curDay.courses.length) return;
                 e.preventDefault();
                 const n = curDay.courses.length;
-                const defIdx = Math.max(0, curDay.courses.findIndex(c => c.status === 'now'));
+                const defIdx = findBestActiveCourseIdx(curDay.courses);
                 const curIdx = Math.min(selectedNodeByDay[curDay.id] ?? defIdx, n - 1);
                 const nextIdx = e.key === 'ArrowDown' ? (curIdx + 1) % n : (curIdx - 1 + n) % n;
                 setSelectedNodeByDay(prev => ({ ...prev, [curDay.id]: nextIdx }));
@@ -272,7 +414,7 @@ export default function HomeTimetableHubPage() {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [activeDayIdx, areas, selectedNodeByDay, scrollToDay, addOpen, bagOpen, rewardModal, dressOpen, challengeOpen, accountOpen, weekModalOpen]);
+    }, [activeDayIdx, areas, selectedNodeByDay, scrollToDay, viewMode, effectiveWeek, currentWeek, maxWeeks, addOpen, bagOpen, rewardModal, dressOpen, challengeOpen, accountOpen, weekModalOpen]);
 
     // 统一触控 & 鼠标拖拽（1:1 跟手，松手单调减速落位，绝无回弹过冲）
     const finishDrag = useCallback(() => {
@@ -399,13 +541,22 @@ export default function HomeTimetableHubPage() {
         setFormDay(dayId || areas[activeDayIdx]?.id || 'mon');
         setFormName('');
         setFormRoom('');
+        setFormError('');
         setAddOpen(true);
     };
 
     const handleAddSubmit = (e) => {
         e.preventDefault();
         const name = formName.trim();
-        if (!name) return;
+        if (!name) {
+            setFormError('请输入课程名称');
+            return;
+        }
+        if (name.length > 30) {
+            setFormError('课程名称请控制在 30 字以内');
+            return;
+        }
+        setFormError('');
         const [slot, time] = formSlot.split('|');
         const [tier, level, color] = formTier.split('|');
         const challengeText = formChallenge === 'boss'
@@ -431,13 +582,15 @@ export default function HomeTimetableHubPage() {
             challengeText,
             reward: pickRewardForCourse(name, newId, effectiveWeek, null, formIcon),
         };
+        pendingFocusCourseRef.current = { dayId: formDay, courseId: newId };
         setTtState(saveTimetableState({
             customCourses: [...(ttState.customCourses || []), newCourse],
         }));
         setAddOpen(false);
+        setViewMode('track');
         const targetIdx = areas.findIndex(a => a.id === formDay);
         if (targetIdx >= 0 && targetIdx !== activeDayIdx) {
-            setTimeout(() => scrollToDay(targetIdx, true), 40);
+            setTimeout(() => scrollToDay(targetIdx), 40);
         }
     };
 
@@ -526,8 +679,11 @@ export default function HomeTimetableHubPage() {
                 >
                     <div className="h-11 lg:h-13 px-2.5 lg:px-5 flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                        <span className="px-1.5 py-0.5 rounded bg-[#facc15] text-slate-900 text-[11px] lg:text-xs font-black tracking-wider">
-                            USST
+                        <span className="px-2 py-0.5 rounded bg-white shadow-sm inline-flex items-center gap-[0.5px] text-[11px] lg:text-xs font-black tracking-wider leading-none">
+                            <span className="text-[#ef4444]">U</span>
+                            <span className="text-[#f59e0b]">S</span>
+                            <span className="text-[#16a34a]">S</span>
+                            <span className="text-[#0284c7]">T</span>
                         </span>
                         <span className="text-xs lg:text-base font-black tracking-wide">上理DX</span>
                         <button
@@ -543,6 +699,38 @@ export default function HomeTimetableHubPage() {
                         </button>
                     </div>
                     <div className="flex items-center gap-1.5">
+                        <div
+                            className="inline-flex items-center rounded bg-white/10 p-0.5 border border-white/15"
+                            role="tablist"
+                            aria-label="课表视图切换"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={viewMode === 'track'}
+                                onClick={() => setViewMode('track')}
+                                className={`arcade-press px-2 py-0.5 rounded-sm text-[10px] lg:text-[11px] font-black transition cursor-pointer ${
+                                    viewMode === 'track'
+                                        ? 'bg-[#10b981] text-white shadow-sm'
+                                        : 'text-slate-300 hover:text-white'
+                                }`}
+                            >
+                                跑图
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={viewMode === 'week'}
+                                onClick={() => setViewMode('week')}
+                                className={`arcade-press px-2 py-0.5 rounded-sm text-[10px] lg:text-[11px] font-black transition cursor-pointer ${
+                                    viewMode === 'week'
+                                        ? 'bg-[#4f46e5] text-white shadow-sm'
+                                        : 'text-slate-300 hover:text-white'
+                                }`}
+                            >
+                                周表
+                            </button>
+                        </div>
                         <button
                             type="button"
                             onClick={() => openAddModalForDay(areas[activeDayIdx]?.id)}
@@ -644,12 +832,12 @@ export default function HomeTimetableHubPage() {
                                     className="flex-1 min-w-0 rounded-lg bg-[#4f46e5] text-white px-2.5 py-1.5 flex items-center justify-between gap-1.5 shadow-sm active:opacity-90"
                                 >
                                     <div className="min-w-0 flex items-center gap-1.5">
-                                        <span className="shrink-0 px-1.5 py-0.5 rounded-sm bg-[#facc15] text-slate-900 text-[9.5px] font-black">
+                                        <span className="shrink-0 px-1.5 py-0.5 rounded-sm bg-white text-[#4f46e5] text-[9.5px] font-black">
                                             B40
                                         </span>
                                         <span className="text-xs font-black truncate">成绩海报</span>
                                     </div>
-                                    <span className="shrink-0 text-xs font-black text-[#facc15]">进入 ›</span>
+                                    <span className="shrink-0 text-xs font-black text-indigo-100">进入 ›</span>
                                 </Link>
                                 <button
                                     type="button"
@@ -686,7 +874,7 @@ export default function HomeTimetableHubPage() {
                                     >
                                         <div className="flex-1 min-w-0 px-3.5 py-3">
                                             <div className="flex items-center gap-1.5">
-                                                <span className="text-[10px] font-black tracking-wider px-1.5 py-0.5 rounded-sm bg-[#facc15] text-slate-900">
+                                                <span className="text-[10px] font-black tracking-wider px-1.5 py-0.5 rounded-sm bg-white text-[#4f46e5]">
                                                     BEST 40
                                                 </span>
                                                 <span className="text-[10.5px] font-mono font-bold text-indigo-100 truncate">
@@ -697,8 +885,8 @@ export default function HomeTimetableHubPage() {
                                                 生成 / 查看 B40 成绩海报
                                             </div>
                                         </div>
-                                        <div className="shrink-0 w-20 pl-3 bg-[#facc15] text-slate-900 flex flex-col items-center justify-center font-black text-xs group-hover:bg-amber-300 transition cut-flap-right">
-                                            <span className="text-base leading-none">›</span>
+                                        <div className="shrink-0 w-20 pl-3 bg-slate-900 text-white flex flex-col items-center justify-center font-black text-xs group-hover:bg-[#312e81] transition cut-flap-right">
+                                            <span className="text-base leading-none text-[#38bdf8]">›</span>
                                             <span className="text-[10px] tracking-widest mt-0.5">进入</span>
                                         </div>
                                     </Link>
@@ -753,19 +941,9 @@ export default function HomeTimetableHubPage() {
                                         {weekRangeText && (
                                             <span className="text-[10px] font-mono text-slate-300">{weekRangeText}</span>
                                         )}
-                                        {firstExamWeek && effectiveWeek !== firstExamWeek ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => selectWeek(firstExamWeek)}
-                                                className="px-1.5 py-0.5 rounded-sm bg-rose-600 hover:bg-rose-500 text-white text-[9.5px] font-black cursor-pointer transition"
-                                            >
-                                                🔥 第{firstExamWeek}周期末 ›
-                                            </button>
-                                        ) : (
-                                            <span className="px-1.5 py-0.5 rounded-sm bg-[#facc15] text-slate-900 text-[9.5px] font-black">
-                                                {weekPhaseLabel}
-                                            </span>
-                                        )}
+                                        <span className="px-1.5 py-0.5 rounded-sm bg-white/15 text-slate-100 text-[9.5px] font-black">
+                                            {weekPhaseLabel}
+                                        </span>
                                     </div>
                                 </div>
                                 {/* 平行四边形斜切遥测数据条（区别于普通表格格子） */}
@@ -798,8 +976,13 @@ export default function HomeTimetableHubPage() {
                                     </span>
                                 </div>
                                 {weekChallengeList.length === 0 ? (
-                                    <div className="flex-1 flex items-center justify-center py-6 text-center text-[11px] font-bold text-slate-400">
-                                        ☕ 本周无待交作业或测验，顺风巡航！
+                                    <div className="flex-1 flex flex-col items-center justify-center gap-2 p-5 text-center bg-slate-50/70">
+                                        <div className="px-3 py-1 rounded-sm bg-[#10b981] text-white font-mono text-[11px] font-black tracking-widest">
+                                            ALL CLEAR
+                                        </div>
+                                        <div className="text-xs font-black text-slate-700">
+                                            本周暂无待交作业或测验
+                                        </div>
                                     </div>
                                 ) : (
                                     <div className="relative flex-1 min-h-[140px]">
@@ -807,7 +990,7 @@ export default function HomeTimetableHubPage() {
                                         {weekChallengeList.map((item) => {
                                             const done = item.course.status === 'clear';
                                             const curDay = areas[activeDayIdx];
-                                            const curDefIdx = curDay ? Math.max(0, curDay.courses.findIndex(c => c.status === 'now')) : 0;
+                                            const curDefIdx = curDay ? findBestActiveCourseIdx(curDay.courses) : 0;
                                             const curSelIdx = curDay ? Math.min(selectedNodeByDay[curDay.id] ?? curDefIdx, Math.max(0, curDay.courses.length - 1)) : 0;
                                             const isCurrentActive = item.dayIdx === activeDayIdx && item.courseIdx === curSelIdx;
                                             return (
@@ -816,7 +999,8 @@ export default function HomeTimetableHubPage() {
                                                     type="button"
                                                     onClick={() => {
                                                         setSelectedNodeByDay(prev => ({ ...prev, [item.dayId]: item.courseIdx }));
-                                                        scrollToDay(item.dayIdx, true);
+                                                        setViewMode('track');
+                                                        scrollToDay(item.dayIdx);
                                                     }}
                                                     className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition cursor-pointer border-l-[3px] ${
                                                         isCurrentActive
@@ -887,11 +1071,13 @@ export default function HomeTimetableHubPage() {
 
                                 {isBossWeek && (
                                     <div className="hazard-stripe px-2.5 py-1 flex items-center justify-center gap-1.5 text-white overflow-hidden">
-                                        <span className="shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-sm bg-black/85 text-[#fde047] text-[9.5px] font-black tracking-wider">
+                                        <span className="shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-sm bg-slate-950/90 text-[#fde047] text-[9.5px] font-black tracking-wider">
                                             ⚠ PERFECT CHALLENGE
                                         </span>
                                         <span className="truncate text-[9.5px] sm:text-[10.5px] font-black">
-                                            期末魔王周 · LIFE ≥ 1 完走通关
+                                            {examSummary?.nextExam
+                                                ? `期末魔王周 · 下一场「${examSummary.nextExam.name}」${examSummary.nextExam.countdownText}`
+                                                : '期末魔王周 · LIFE ≥ 1 完走通关'}
                                         </span>
                                     </div>
                                 )}
@@ -927,7 +1113,7 @@ export default function HomeTimetableHubPage() {
                                                 : weekRelation === 'current'
                                                     ? 'bg-[#10b981]'
                                                     : weekRelation === 'past'
-                                                        ? 'bg-slate-500'
+                                                        ? (weekTotalCourses > 0 && weekClearedCourses < weekTotalCourses ? 'bg-slate-600' : 'bg-[#10b981]')
                                                         : 'bg-[#f43f5e]'
                                         }`}>
                                             {effectiveWeek === 0
@@ -935,19 +1121,20 @@ export default function HomeTimetableHubPage() {
                                                 : weekRelation === 'current'
                                                     ? '本周'
                                                     : weekRelation === 'past'
-                                                        ? '已完走'
+                                                        ? (weekTotalCourses > 0 && weekClearedCourses < weekTotalCourses ? '已结束' : '已完走')
                                                         : '未开始'}
                                         </span>
                                     </button>
 
                                     <div className="flex items-center gap-1">
-                                        {effectiveWeek !== currentWeek && (
+                                        {(effectiveWeek !== currentWeek || activeDayIdx !== todayIdx) && (
                                             <button
                                                 type="button"
-                                                onClick={() => selectWeek(currentWeek)}
-                                                className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[#4f46e5] text-[10px] font-black cursor-pointer transition"
+                                                onClick={jumpToTodayAndActiveClass}
+                                                className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[#4f46e5] text-[10px] font-black cursor-pointer transition whitespace-nowrap"
+                                                title="回到本周今日并自动定位当前/下一节课"
                                             >
-                                                回本周
+                                                {effectiveWeek !== currentWeek ? '回本周' : '回今日'}
                                             </button>
                                         )}
                                         <button
@@ -962,7 +1149,8 @@ export default function HomeTimetableHubPage() {
                                     </div>
                                 </div>
 
-                                {/* 7 日切换滑块条（桌面端两侧内嵌 ‹/› 快捷切天键，与下方内容严格左右对齐） */}
+                                {/* 7 日切换滑块条（仅跑图模式显示；周表模式已同屏展开 7 天） */}
+                                {viewMode === 'track' && (
                                 <div className="relative px-2 py-1.5 bg-white flex items-center gap-1.5">
                                     <button
                                         type="button"
@@ -1015,11 +1203,199 @@ export default function HomeTimetableHubPage() {
                                         ›
                                     </button>
                                 </div>
+                                )}
                             </div>
                         </div>
 
-                {/* 5. 7 日区域内容（手机端在 21:9 长屏下自动居中舒展、紧贴无留白，桌面端与 AREA SELECT 严格左右平齐） */}
-                <div className={`relative pt-1 pb-1.5 my-auto lg:my-0 ${nativeApp ? '' : 'lg:px-0 lg:pt-1 lg:pb-0'}`}>
+                {/* 5. 视图主体：周表 7日总览网格 或 7日跑图轮播 */}
+                {viewMode === 'week' ? (
+                    <div className={`px-2.5 pb-1.5 flex-1 min-h-0 flex flex-col ${nativeApp ? '' : 'lg:px-0 lg:pb-0 lg:pt-1'}`}>
+                        <div className="rounded-xl flat-card bg-white overflow-hidden flex flex-col flex-1 min-h-0">
+                            {/* 7日表头 */}
+                            <div className="grid grid-cols-[26px_repeat(7,minmax(0,1fr))] lg:grid-cols-[44px_repeat(7,minmax(0,1fr))] bg-slate-900 text-white border-b border-slate-800 shrink-0">
+                                <div className="py-1.5 lg:py-2 text-center text-[9px] lg:text-[10px] font-mono font-black text-slate-400">
+                                    节
+                                </div>
+                                {areas.map((d, dIdx) => {
+                                    const isTodayCol = d.isToday;
+                                    const isActiveCol = dIdx === activeDayIdx;
+                                    return (
+                                        <button
+                                            key={`wh_${d.id}`}
+                                            type="button"
+                                            onClick={() => {
+                                                setViewMode('track');
+                                                scrollToDay(dIdx);
+                                            }}
+                                            className={`py-1 lg:py-1.5 text-center transition cursor-pointer border-l border-slate-800 ${
+                                                isTodayCol
+                                                    ? 'bg-[#4f46e5] text-white'
+                                                    : isActiveCol
+                                                        ? 'bg-slate-800 text-emerald-300'
+                                                        : 'hover:bg-slate-800 text-slate-200'
+                                            }`}
+                                        >
+                                            <div className="text-[10px] lg:text-xs font-black leading-tight">
+                                                {d.short}
+                                            </div>
+                                            {d.dateLabel && (
+                                                <div className={`hidden lg:block text-[9px] font-mono leading-tight ${isTodayCol ? 'text-indigo-100' : 'text-slate-400'}`}>
+                                                    {d.dateLabel}
+                                                </div>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* 5 时段 × 7 天课程网格 */}
+                            {weekTotalCourses === 0 ? (
+                                <div className="flex-1 flex flex-col items-center justify-center py-10 lg:min-h-[380px] text-center space-y-2 px-4">
+                                    <div className="text-3xl">☕</div>
+                                    <div className="text-sm font-black text-slate-800">
+                                        {effectiveWeek === 0 ? '暂无排课记录' : `第 ${effectiveWeek} 周无排课 · 0.0 km`}
+                                    </div>
+                                    <div className="text-xs font-semibold text-slate-500">
+                                        可以切换其他教学周，或点击上方「＋」自由添加课程
+                                    </div>
+                                    <div className="flex items-center gap-2 pt-1">
+                                        {effectiveWeek !== currentWeek && (
+                                            <button
+                                                type="button"
+                                                onClick={jumpToTodayAndActiveClass}
+                                                className="flat-btn px-3.5 py-1.5 rounded bg-[#4f46e5] text-white text-xs font-black cursor-pointer"
+                                            >
+                                                🎯 回到本周
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => openAddModalForDay(areas[activeDayIdx]?.id)}
+                                            className="flat-btn px-3.5 py-1.5 rounded bg-[#10b981] text-white text-xs font-black cursor-pointer"
+                                        >
+                                            ＋ 添加课程
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="flex-1 min-h-0 overflow-y-auto flex flex-col divide-y divide-slate-100">
+                                    {WEEK_GRID_BANDS.map((band, bandIdx) => (
+                                        <div
+                                            key={band.id}
+                                            className="flex-1 grid grid-cols-[26px_repeat(7,minmax(0,1fr))] lg:grid-cols-[44px_repeat(7,minmax(0,1fr))] divide-x divide-slate-100"
+                                        >
+                                            <div className="py-1 px-0.5 bg-slate-50 flex flex-col items-center justify-center text-center select-none">
+                                                <span className="text-[8.5px] lg:text-[10px] font-mono font-black text-slate-700 leading-tight">
+                                                    {band.label}
+                                                </span>
+                                                <span className="hidden lg:block text-[8.5px] font-mono font-bold text-slate-400 leading-tight mt-0.5">
+                                                    {band.sub}
+                                                </span>
+                                            </div>
+                                            {areas.map((d, dIdx) => {
+                                                const cellCourses = d.courses
+                                                    .map((c, cIdx) => ({ c, cIdx }))
+                                                    .filter(({ c }) => getCourseBandIndex(c) === bandIdx);
+                                                return (
+                                                    <div
+                                                        key={`wc_${d.id}_${band.id}`}
+                                                        className={`min-h-[54px] lg:min-h-[78px] p-0.5 lg:p-1 flex flex-col gap-0.5 ${
+                                                            d.isToday ? 'bg-indigo-50/50' : 'bg-white'
+                                                        }`}
+                                                    >
+                                                        {cellCourses.length === 0 ? (
+                                                            <button
+                                                                type="button"
+                                                                aria-label={`查看${d.day}跑图`}
+                                                                onClick={() => {
+                                                                    setViewMode('track');
+                                                                    scrollToDay(dIdx);
+                                                                }}
+                                                                className="w-full h-full min-h-[48px] lg:min-h-[70px] rounded hover:bg-slate-100/80 transition cursor-pointer"
+                                                            />
+                                                        ) : (
+                                                            cellCourses.map(({ c, cIdx }) => {
+                                                                const accent = c.isBoss
+                                                                    ? '#e11d48'
+                                                                    : c.challengeType === 'quiz'
+                                                                        ? '#e11d48'
+                                                                        : c.challengeType === 'hw'
+                                                                            ? '#db2777'
+                                                                            : (c.color || '#4f46e5');
+                                                                const isNow = c.status === 'now';
+                                                                const isClear = c.status === 'clear';
+                                                                return (
+                                                                    <button
+                                                                        key={`wcell_${c.id}`}
+                                                                        type="button"
+                                                                        title={`${c.name} (${c.time}${c.room ? ` · ${c.room}` : ''})`}
+                                                                        onClick={() => {
+                                                                            setSelectedNodeByDay(prev => ({ ...prev, [d.id]: cIdx }));
+                                                                            setViewMode('track');
+                                                                            scrollToDay(dIdx);
+                                                                        }}
+                                                                        className={`week-grid-cell w-full flex-1 text-left rounded px-1 py-0.5 lg:px-1.5 lg:py-1 border-l-[3px] transition cursor-pointer overflow-hidden flex flex-col justify-between ${
+                                                                            isNow
+                                                                                ? 'bg-rose-50 ring-1 ring-rose-400'
+                                                                                : isClear
+                                                                                    ? 'bg-emerald-50/80 hover:bg-emerald-100/80'
+                                                                                    : c.isBoss
+                                                                                        ? 'bg-rose-50/90 hover:bg-rose-100/90'
+                                                                                        : 'bg-slate-50 hover:bg-indigo-50/80'
+                                                                        }`}
+                                                                        style={{ borderLeftColor: accent }}
+                                                                    >
+                                                                        <div className="text-[8.5px] lg:text-[10.5px] font-black text-slate-900 leading-tight line-clamp-2 break-all">
+                                                                            {c.name}
+                                                                        </div>
+                                                                        <div className="flex items-center justify-between gap-0.5 mt-0.5">
+                                                                            <span className="text-[7.5px] lg:text-[9px] font-semibold text-slate-500 truncate">
+                                                                                {c.room || c.slot}
+                                                                            </span>
+                                                                            {isNow ? (
+                                                                                <span className="shrink-0 px-0.5 rounded-sm bg-rose-600 text-white text-[7px] lg:text-[8px] font-black">
+                                                                                    NOW
+                                                                                </span>
+                                                                            ) : isClear ? (
+                                                                                <span className="shrink-0 text-[8px] lg:text-[9px] font-black text-emerald-600">
+                                                                                    ✓
+                                                                                </span>
+                                                                            ) : c.isBoss ? (
+                                                                                <span className="shrink-0 text-[7.5px] font-black text-rose-600">
+                                                                                    🔥
+                                                                                </span>
+                                                                            ) : null}
+                                                                        </div>
+                                                                    </button>
+                                                                );
+                                                            })
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* 底部速览栏 */}
+                            <div className="shrink-0 px-2.5 py-1.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[10px] font-bold text-slate-500">
+                                <span>
+                                    本周共 {weekTotalCourses} 节
+                                    {weeklyStats?.avgLevel > 0 ? ` · 均定 ${weeklyStats.avgLevel}` : ''}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setViewMode('track')}
+                                    className="text-[#4f46e5] hover:underline font-black cursor-pointer"
+                                >
+                                    返回跑图 ›
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                <div className={`relative pt-1 pb-1.5 mt-0 mb-auto lg:mb-0 ${nativeApp ? '' : 'lg:flex-1 lg:flex lg:flex-col lg:px-0 lg:pt-1 lg:pb-0'}`}>
                     {/* 安卓/移动端专属：左右悬浮切天按键（位于轨道卡片与下方详情页签交界处，零遮挡） */}
                     <button
                         type="button"
@@ -1043,10 +1419,10 @@ export default function HomeTimetableHubPage() {
                         onTouchStart={handleTouchStart}
                         onTouchMove={handleTouchMove}
                         onTouchEnd={handleTouchEnd}
-                        className={`overflow-hidden select-none lg:select-text ${isDragging ? 'cursor-grabbing' : 'cursor-grab lg:cursor-default'}`}
+                        className={`overflow-hidden select-none lg:select-text lg:flex-1 lg:flex lg:flex-col ${isDragging ? 'cursor-grabbing' : 'cursor-grab lg:cursor-default'}`}
                     >
                         <div
-                            className="flex"
+                            className="flex lg:flex-1"
                             style={{
                                 transform: `translate3d(calc(${-activeDayIdx * 100}% + ${dragX}px), 0, 0)`,
                                 transition: isDragging ? 'none' : 'transform 360ms cubic-bezier(0.25, 1, 0.5, 1)',
@@ -1059,7 +1435,7 @@ export default function HomeTimetableHubPage() {
                             const quizCnt = d.courses.filter(c => c.challengeType === 'quiz').length;
                             const hwCnt = d.courses.filter(c => c.challengeType === 'hw').length;
                             const arch = d.profile?.archetype || 'rest';
-                            const defaultIdx = Math.max(0, d.courses.findIndex(c => c.status === 'now'));
+                            const defaultIdx = findBestActiveCourseIdx(d.courses);
                             const selIdx = count > 0 ? Math.min(selectedNodeByDay[d.id] ?? defaultIdx, count - 1) : 0;
                             const active = count > 0 ? d.courses[selIdx] : null;
                             const trackLayout = computeDayTrackLayout(d.courses, dayIndex, weekRelation);
@@ -1069,10 +1445,10 @@ export default function HomeTimetableHubPage() {
                             const isFinishedTrack = count > 0 && (progressPct >= 100 || cleared === count);
 
                             return (
-                                <div key={d.id} className={`w-full shrink-0 ${nativeApp ? 'px-2.5' : 'px-2.5 lg:px-0'}`}>
+                                <div key={d.id} className={`w-full shrink-0 lg:flex lg:flex-col ${nativeApp ? 'px-2.5' : 'px-2.5 lg:px-0'}`}>
                                 <article
                                     data-slide={dayIndex}
-                                    className="w-full space-y-1.5 lg:space-y-2.5"
+                                    className="w-full space-y-1.5 lg:space-y-2.5 lg:flex-1 lg:flex lg:flex-col"
                                 >
                                     {/* 宽银幕斜切景框：无重复耳标，右侧斜切深色 HUD 遥测翼显示里程与难度等级 */}
                                     <div className={`relative rounded-xl overflow-hidden border border-slate-300 shadow-sm flex items-stretch text-white bg-slate-900 ${
@@ -1146,10 +1522,14 @@ export default function HomeTimetableHubPage() {
                                     </div>
 
                                     {count === 0 ? (
-                                        <div className="rounded-lg border-2 border-dashed border-slate-300 bg-white text-slate-900 py-7 lg:min-h-[346px] lg:flex lg:flex-col lg:items-center lg:justify-center text-center space-y-2 shadow-sm">
-                                            <div className="text-3xl">☕</div>
-                                            <div className="text-sm font-black">今日无排课 · 0.0 km</div>
-                                            <div className="text-xs font-semibold text-slate-500">今日为自由休整圣域，安心去机厅出勤！</div>
+                                        <div className="rounded-lg border-2 border-dashed border-slate-300 bg-white text-slate-900 py-7 lg:flex-1 lg:min-h-[346px] lg:flex lg:flex-col lg:items-center lg:justify-center text-center space-y-2 shadow-sm">
+                                            <div className="text-3xl">{isBossWeek ? '🛡' : '☕'}</div>
+                                            <div className="text-sm font-black">
+                                                {isBossWeek ? '今日无考试安排 · 备考休整' : '今日无排课 · 0.0 km'}
+                                            </div>
+                                            <div className="text-xs font-semibold text-slate-500">
+                                                {isBossWeek ? '安心梳理考点与笔记，为下一场期末魔王曲蓄力！' : '今日为自由休整圣域，安心去机厅出勤！'}
+                                            </div>
                                             <button
                                                 type="button"
                                                 onClick={() => openAddModalForDay(d.id)}
@@ -1192,7 +1572,7 @@ export default function HomeTimetableHubPage() {
                                                                     type="button"
                                                                     title={`${c.name} (${c.time})`}
                                                                     onClick={() => setSelectedNodeByDay(prev => ({ ...prev, [d.id]: idx }))}
-                                                                    className={`absolute inset-y-0 z-10 border-x border-white/80 cursor-pointer transition-opacity ${isSelSeg ? 'opacity-100 ring-1 ring-slate-900/70' : 'opacity-85 hover:opacity-100'}`}
+                                                                    className={`absolute inset-y-0 z-10 border-x border-white/80 cursor-pointer transition-opacity ${isSelSeg ? 'opacity-100 ring-1 ring-slate-900/70' : 'opacity-80 hover:opacity-100'}`}
                                                                     style={{
                                                                         left: `${node.startPct.toFixed(2)}%`,
                                                                         width: `${Math.max(2, node.endPct - node.startPct).toFixed(2)}%`,
@@ -1290,8 +1670,8 @@ export default function HomeTimetableHubPage() {
                                                                         </div>
                                                                     ) : (
                                                                         <>
-                                                                            {jUrl && <img src={jUrl} alt={c.name} className="w-full h-full object-cover" />}
-                                                                            <span className="absolute bottom-0 inset-x-0 bg-slate-950/85 text-white text-[7.5px] lg:text-[9px] font-black text-center leading-tight py-0.5">
+                                                                            <CourseJacketArt course={c} size={nativeApp ? 'sm' : 'lg'} showBadges={false} className="w-full h-full" />
+                                                                            <span className="absolute bottom-0 inset-x-0 bg-slate-950/90 text-white text-[7.5px] lg:text-[9px] font-black text-center leading-tight py-0.5">
                                                                                 {c.slot}
                                                                             </span>
                                                                         </>
@@ -1362,9 +1742,10 @@ export default function HomeTimetableHubPage() {
                         </div>
                     </div>
                 </div>
+                )}
 
                 {/* 移动端专属：超紧凑本周概览 + 下一条待通课题曲（双行 56px，确保真机一屏免翻完整可见） */}
-                <div className={`${nativeApp ? 'block' : 'lg:hidden'} px-2.5 pt-0.5 pb-1.5`}>
+                <div className={`${nativeApp ? 'block' : 'lg:hidden'} mt-auto px-2.5 pt-1 pb-2`}>
                     <div className="rounded-lg overflow-hidden flat-card bg-white">
                         {/* 第 1 行：里程 / 完走 / 待通 + 期末周一键直达 */}
                         <div className="px-2.5 py-1.5 bg-slate-800 text-white flex items-center justify-between gap-2">
@@ -1375,19 +1756,9 @@ export default function HomeTimetableHubPage() {
                                 <span className="text-slate-500">·</span>
                                 <span className="text-rose-300">待通 {weekPendingChallenges}曲</span>
                             </div>
-                            {firstExamWeek && effectiveWeek !== firstExamWeek ? (
-                                <button
-                                    type="button"
-                                    onClick={() => selectWeek(firstExamWeek)}
-                                    className="shrink-0 px-1.5 py-0.5 rounded-sm bg-rose-600 active:bg-rose-500 text-white text-[9px] font-black cursor-pointer"
-                                >
-                                    🔥 第{firstExamWeek}周期末 ›
-                                </button>
-                            ) : (
-                                <span className="shrink-0 px-1.5 py-0.5 rounded-sm bg-[#facc15] text-slate-900 text-[9px] font-black">
-                                    {weekPhaseLabel}
-                                </span>
-                            )}
+                            <span className="shrink-0 px-1.5 py-0.5 rounded-sm bg-white/15 text-slate-100 text-[9px] font-black">
+                                {weekPhaseLabel}
+                            </span>
                         </div>
                         {/* 第 2 行：仅展示下一条最紧急待通课题曲（点一下直达） */}
                         {(() => {
@@ -1405,7 +1776,8 @@ export default function HomeTimetableHubPage() {
                                     type="button"
                                     onClick={() => {
                                         setSelectedNodeByDay(prev => ({ ...prev, [nextItem.dayId]: nextItem.courseIdx }));
-                                        scrollToDay(nextItem.dayIdx, true);
+                                        setViewMode('track');
+                                        scrollToDay(nextItem.dayIdx);
                                     }}
                                     className="w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 bg-white active:bg-slate-50 cursor-pointer"
                                 >
@@ -1438,8 +1810,11 @@ export default function HomeTimetableHubPage() {
 
             {/* 1~20 教学周网格选择弹窗 */}
             {weekModalOpen && (
-                <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3">
-                    <div className="reward-pop w-full max-w-[390px] flat-card bg-white text-slate-900 overflow-hidden">
+                <div
+                    onClick={(e) => { if (e.target === e.currentTarget) setWeekModalOpen(false); }}
+                    className="fixed inset-0 z-50 arcade-backdrop flex items-center justify-center p-3"
+                >
+                    <div className="reward-pop w-full max-w-[390px] rounded-xl arcade-modal-shell bg-white text-slate-900 overflow-hidden">
                         <div className="bg-slate-900 text-white px-4 py-2.5 border-b-2 border-slate-900 flex items-center justify-between">
                             <div>
                                 <div className="font-black text-xs tracking-wide">📅 选择教学周</div>
@@ -1460,7 +1835,7 @@ export default function HomeTimetableHubPage() {
                             <div className="flex items-center gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => { selectWeek(currentWeek); setWeekModalOpen(false); }}
+                                    onClick={() => { jumpToTodayAndActiveClass(); setWeekModalOpen(false); }}
                                     className="flex-1 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-700 text-xs font-black cursor-pointer"
                                 >
                                     🎯 回到本周（第{currentWeek}周）
@@ -1486,9 +1861,9 @@ export default function HomeTimetableHubPage() {
                                             key={item.week}
                                             type="button"
                                             onClick={() => { selectWeek(item.week); setWeekModalOpen(false); }}
-                                            className={`relative rounded-xl border p-2 text-center transition cursor-pointer ${
+                                            className={`relative rounded-lg border p-2 text-center transition cursor-pointer ${
                                                 isSel
-                                                    ? 'bg-gradient-to-br from-[#4b4fb8] to-[#ec4899] border-transparent text-white shadow-md scale-[1.02]'
+                                                    ? 'bg-[#4f46e5] border-[#4f46e5] text-white shadow-sm'
                                                     : item.isCurrent
                                                         ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
                                                         : item.count > 0
@@ -1545,14 +1920,15 @@ export default function HomeTimetableHubPage() {
 
             {/* 通关领奖弹窗（期末魔王曲升级为红金 PERFECT CHALLENGE CLEAR!!） */}
             {rewardModal && (
-                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className={`reward-pop w-full max-w-[340px] rounded-3xl bg-white text-slate-900 border-2 shadow-2xl overflow-hidden text-center ${
-                        rewardModal.maxLife ? 'border-rose-500' : 'border-purple-400/60'
+                <div
+                    onClick={(e) => { if (e.target === e.currentTarget) setRewardModal(null); }}
+                    className="fixed inset-0 z-50 arcade-backdrop flex items-center justify-center p-4"
+                >
+                    <div className={`reward-pop w-full max-w-[340px] rounded-xl arcade-modal-shell bg-white text-slate-900 overflow-hidden text-center ${
+                        rewardModal.maxLife ? 'border-rose-500' : ''
                     }`}>
                         <div className={`py-2.5 px-4 text-white ${
-                            rewardModal.maxLife
-                                ? 'bg-gradient-to-r from-[#881337] via-[#e11d48] to-[#f59e0b]'
-                                : 'bg-gradient-to-r from-[#454aa8] via-[#6d5ce7] to-[#ec4899]'
+                            rewardModal.maxLife ? 'bg-rose-600' : 'bg-[#4f46e5]'
                         }`}>
                             <div className="text-[11px] font-black tracking-[0.22em] opacity-95">
                                 {rewardModal.maxLife ? 'PERFECT CHALLENGE CLEAR!!' : 'CHALLENGE CLEAR!!'}
@@ -1565,33 +1941,31 @@ export default function HomeTimetableHubPage() {
                         </div>
                         <div className="p-4 space-y-2.5">
                             <div className="flex items-center justify-center gap-2.5">
-                                {rewardModal.jacketUrl && (
-                                    <img
-                                        src={rewardModal.jacketUrl}
-                                        alt={rewardModal.course.name}
-                                        className="w-14 h-14 rounded-xl border-2 border-purple-400 shadow"
-                                    />
-                                )}
-                                <div className="text-left">
-                                    <div className="text-[11px] font-black text-pink-500">
+                                <CourseJacketArt
+                                    course={rewardModal.course}
+                                    size="md"
+                                    className="w-14 h-14 rounded-lg border border-slate-300 shrink-0"
+                                />
+                                <div className="text-left min-w-0">
+                                    <div className="text-[11px] font-black text-[#db2777]">
                                         {rewardModal.course.challengeType === 'quiz'
                                             ? '🧪 测验课题曲 CLEAR！'
                                             : rewardModal.course.challengeType === 'hw'
                                                 ? '📝 作业课题曲 SYNC！'
                                                 : 'TRACK CLEAR！'}
                                     </div>
-                                    <div className="text-sm font-black">{rewardModal.course.name}</div>
+                                    <div className="text-sm font-black truncate">{rewardModal.course.name}</div>
                                 </div>
                             </div>
-                            <div className="rounded-2xl border p-2.5 bg-amber-50 border-amber-300">
-                                <div className="text-[10px] font-bold text-amber-600">{rewardModal.course.reward.kind}</div>
+                            <div className="rounded-lg border p-2.5 bg-amber-50 border-amber-300">
+                                <div className="text-[10px] font-bold text-amber-700">{rewardModal.course.reward.kind}</div>
                                 <div className="text-sm font-black mt-0.5" style={{ color: rewardModal.course.reward.color }}>
                                     ✨ {rewardModal.course.reward.name}
                                 </div>
                             </div>
                             {rewardModal.areaCleared && rewardModal.areaReward && (
-                                <div className="rounded-2xl border p-2.5 bg-pink-50 border-pink-300">
-                                    <div className="text-[10px] font-bold text-pink-500">🏆 区域 GOAL 完走大奖！</div>
+                                <div className="rounded-lg border p-2.5 bg-pink-50 border-pink-300">
+                                    <div className="text-[10px] font-bold text-pink-600">🏆 区域 GOAL 完走大奖！</div>
                                     <div className="text-xs font-black mt-0.5">
                                         🎖️ {rewardModal.areaReward.kind}：{rewardModal.areaReward.name}
                                     </div>
@@ -1602,7 +1976,7 @@ export default function HomeTimetableHubPage() {
                             <button
                                 type="button"
                                 onClick={() => setRewardModal(null)}
-                                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#4b4fb8] to-[#ec4899] text-white text-xs font-bold shadow cursor-pointer"
+                                className="w-full py-2.5 rounded-lg flat-btn bg-[#4f46e5] hover:bg-[#4338ca] text-white text-xs font-black cursor-pointer"
                             >
                                 已装备到顶部姓名框！
                             </button>
@@ -1613,19 +1987,22 @@ export default function HomeTimetableHubPage() {
 
             {/* 自由添加课程弹窗 */}
             {addOpen && (
-                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="reward-pop w-full max-w-[370px] rounded-3xl bg-white text-slate-900 border border-slate-200 shadow-2xl overflow-hidden">
-                        <div className="bg-gradient-to-r from-[#10b981] to-[#059669] text-white px-4 py-2.5 flex items-center justify-between">
+                <div
+                    onClick={(e) => { if (e.target === e.currentTarget) setAddOpen(false); }}
+                    className="fixed inset-0 z-50 arcade-backdrop flex items-center justify-center p-4"
+                >
+                    <div className="reward-pop w-full max-w-[370px] rounded-xl arcade-modal-shell bg-white text-slate-900 overflow-hidden">
+                        <div className="bg-[#10b981] text-white px-4 py-2.5 flex items-center justify-between">
                             <span className="font-black text-xs tracking-wide">＋ 添加自定义课程</span>
                             <button
                                 type="button"
                                 onClick={() => setAddOpen(false)}
-                                className="w-6 h-6 rounded-full bg-white/20 text-xs font-black cursor-pointer"
+                                className="w-6 h-6 rounded-md bg-white/20 hover:bg-white/30 text-xs font-black cursor-pointer"
                             >
                                 ✕
                             </button>
                         </div>
-                        <form onSubmit={handleAddSubmit} className="p-4 space-y-2.5 text-xs">
+                        <form onSubmit={handleAddSubmit} noValidate className="p-4 space-y-2.5 text-xs">
                             <div className="grid grid-cols-2 gap-2">
                                 <label className="block">
                                     <span className="font-bold text-slate-600">星期</span>
@@ -1650,11 +2027,13 @@ export default function HomeTimetableHubPage() {
                                         onChange={e => setFormSlot(e.target.value)}
                                         className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold bg-slate-50 outline-none"
                                     >
-                                        <option value="1-2|08:00-09:35">1-2节 (08:00)</option>
-                                        <option value="3-4|09:55-11:30">3-4节 (09:55)</option>
-                                        <option value="5-6|13:30-15:05">5-6节 (13:30)</option>
-                                        <option value="7-8|15:25-17:00">7-8节 (15:25)</option>
-                                        <option value="9-10|18:00-19:35">9-10节 (18:00)</option>
+                                        <option value="1-2|08:00-09:25">1-2节 (08:00-09:25)</option>
+                                        <option value="3-4|09:45-11:10">3-4节 (09:45-11:10)</option>
+                                        <option value="3-5|09:45-11:55">3-5节 (09:45-11:55)</option>
+                                        <option value="6-7|13:00-14:25">6-7节 (13:00-14:25)</option>
+                                        <option value="8-9|14:45-16:10">8-9节 (14:45-16:10)</option>
+                                        <option value="8-10|14:45-16:55">8-10节 (14:45-16:55)</option>
+                                        <option value="11-13|18:00-20:10">11-13节 (18:00-20:10)</option>
                                     </select>
                                 </label>
                             </div>
@@ -1665,10 +2044,14 @@ export default function HomeTimetableHubPage() {
                                     <input
                                         type="text"
                                         required
+                                        maxLength={32}
                                         value={formName}
-                                        onChange={e => setFormName(e.target.value)}
+                                        onChange={e => { setFormName(e.target.value); if (formError) setFormError(''); }}
                                         placeholder="如：复变函数 / 机器学习"
-                                        className="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-1.5 font-bold outline-none focus:border-indigo-500"
+                                        aria-invalid={Boolean(formError)}
+                                        className={`mt-1 w-full rounded-xl border px-2.5 py-1.5 font-bold outline-none ${
+                                            formError ? 'border-rose-500 bg-rose-50/60 focus:border-rose-600' : 'border-slate-300 focus:border-indigo-500'
+                                        }`}
                                     />
                                 </label>
                                 <label className="block">
@@ -1733,9 +2116,15 @@ export default function HomeTimetableHubPage() {
                                 </select>
                             </label>
 
+                            {formError && (
+                                <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-600">
+                                    {formError}
+                                </div>
+                            )}
+
                             <button
                                 type="submit"
-                                className="w-full py-2.5 mt-1 rounded-xl bg-gradient-to-r from-[#4b4fb8] to-[#ec4899] text-white font-black text-xs shadow cursor-pointer"
+                                className="w-full py-2.5 mt-1 rounded-lg flat-btn bg-[#4f46e5] hover:bg-[#4338ca] text-white font-black text-xs cursor-pointer"
                             >
                                 添加到课表轨道并重算区域！
                             </button>
@@ -1746,19 +2135,22 @@ export default function HomeTimetableHubPage() {
 
             {/* 抽象奖励仓库 */}
             {bagOpen && (
-                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="reward-pop w-full max-w-[380px] rounded-3xl bg-white text-slate-900 border border-slate-200 shadow-2xl overflow-hidden">
-                        <div className="bg-gradient-to-r from-[#454aa8] to-[#ec4899] text-white px-4 py-2.5 flex items-center justify-between">
+                <div
+                    onClick={(e) => { if (e.target === e.currentTarget) setBagOpen(false); }}
+                    className="fixed inset-0 z-50 arcade-backdrop flex items-center justify-center p-4"
+                >
+                    <div className="reward-pop w-full max-w-[380px] rounded-xl arcade-modal-shell bg-white text-slate-900 overflow-hidden">
+                        <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between">
                             <div>
-                                <div className="font-bold text-xs">
+                                <div className="font-black text-xs">
                                     🎁 {effectiveWeek === 0 ? '全学期' : `第 ${effectiveWeek} 周`}抽象奖励仓库（{weekPhaseLabel}）
                                 </div>
-                                <div className="text-[10px] opacity-90">每周独立奖池轮换 · 点击已解锁项可立即装备</div>
+                                <div className="text-[10px] text-slate-300">每周独立奖池轮换 · 点击已解锁项可立即装备</div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setBagOpen(false)}
-                                className="w-6 h-6 rounded-full bg-white/20 text-xs font-black cursor-pointer"
+                                className="w-6 h-6 rounded-md bg-white/15 hover:bg-rose-600 text-xs font-black cursor-pointer"
                             >
                                 ✕
                             </button>
@@ -1780,7 +2172,7 @@ export default function HomeTimetableHubPage() {
                                     className={`w-full text-left rounded-xl border p-2 flex items-center justify-between gap-2 transition ${
                                         it.ok
                                             ? 'bg-amber-50 border-amber-300 hover:border-pink-400 cursor-pointer'
-                                            : 'bg-slate-50 border-slate-200 opacity-65 cursor-not-allowed'
+                                            : 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
                                     }`}
                                 >
                                     <div className="min-w-0">
@@ -1793,7 +2185,7 @@ export default function HomeTimetableHubPage() {
                                             </span>
                                             <span className="text-xs font-bold truncate">{it.name}</span>
                                         </div>
-                                        <div className="text-[10px] opacity-65 mt-0.5">
+                                        <div className="text-[10px] opacity-60 mt-0.5">
                                             {it.day} · {it.source}
                                         </div>
                                     </div>
@@ -1835,7 +2227,7 @@ export default function HomeTimetableHubPage() {
                 examTotalCount={examTotalCount}
                 examDiag={report?.exams?.diag || ''}
                 examWeeks={weekSummaryList.filter(w => w.examCount > 0).map(w => w.week)}
-                onJumpToWeek={(w) => selectWeek(w)}
+                onJumpToWeek={(w) => jumpToExamWeek(w)}
                 refreshing={refreshing}
                 refreshMsg={refreshMsg}
                 onRefresh={handleRefreshAll}

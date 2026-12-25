@@ -1,80 +1,97 @@
 'use client';
 
+import CourseJacketArt from './CourseJacketArt';
+
 // 跨端（含安卓/鸿蒙 WebView）零发黑的 8 向外描边，彻底规避 WebkitTextStroke 吞噬字形填充的兼容问题
 const makeOutlineShadow = (strokeColor = '#0f172a', dropColor = '#0f172a', r = 1.6) =>
     `${-r}px ${-r}px 0 ${strokeColor}, ${r}px ${-r}px 0 ${strokeColor}, ${-r}px ${r}px 0 ${strokeColor}, ${r}px ${r}px 0 ${strokeColor}, 0 ${-r}px 0 ${strokeColor}, 0 ${r}px 0 ${strokeColor}, ${-r}px 0 0 ${strokeColor}, ${r}px 0 0 ${strokeColor}, 2px 2.5px 0 ${dropColor}`;
 
-// 几何平面纯色版：舞萌 DX 选曲卡片 5 档难度配色（零渐变、高对比纯色块）
+// 几何平面纯色版：舞萌 DX 选曲卡片 5 档难度配色（同色系柔浅内底 + 同色系深描边，与纯白 USST DX 凸耳及 LV 角标形成明暗层级）
 const MAIMAI_TIER_THEME = {
     REMASTER: {
         label: 'Re:MASTER',
-        frameBg: '#f3e8ff',
-        ringColor: '#d8b4fe',
-        innerPanelBg: 'bg-white text-slate-900',
-        subText: 'text-slate-600',
+        frameBg: '#e9d5ff',
+        frameBorder: '#a855f7',
+        stripeA: '#c084fc',
+        stripeB: '#7dd3fc',
+        badgeBg: '#9333ea',
+        innerBg: '#f8f0ff',
+        innerBorder: 'rgba(147,51,234,0.26)',
+        innerDivider: 'rgba(147,51,234,0.18)',
         footerLabelStyle: {
             color: '#ffffff',
-            textShadow: makeOutlineShadow('#581c87', '#7e22ce', 1.6),
+            textShadow: makeOutlineShadow('#6b21a8', '#7e22ce', 1.6),
         },
-        cornerBg: '#ffffff',
+        cornerBg: '#f8f0ff',
         lvAccent: '#7e22ce',
-        isLightPanel: true,
     },
     MASTER: {
         label: 'MASTER',
-        frameBg: '#8b5cf6',
-        ringColor: '#a78bfa',
-        innerPanelBg: 'bg-[#111827] text-white',
-        subText: 'text-slate-300',
+        frameBg: '#9333ea',
+        frameBorder: '#7e22ce',
+        stripeA: '#c084fc',
+        stripeB: '#f0abfc',
+        badgeBg: '#7e22ce',
+        innerBg: '#e4d0ff',
+        innerBorder: 'rgba(107,33,168,0.28)',
+        innerDivider: 'rgba(107,33,168,0.18)',
         footerLabelStyle: {
             color: '#ffffff',
-            textShadow: makeOutlineShadow('#0f172a', '#0f172a', 1.6),
+            textShadow: makeOutlineShadow('#4c1d95', '#581c87', 1.6),
         },
-        cornerBg: '#ede9fe',
-        lvAccent: '#5b21b6',
-        isLightPanel: false,
+        cornerBg: '#e4d0ff',
+        lvAccent: '#6b21a8',
     },
     EXPERT: {
         label: 'EXPERT',
         frameBg: '#f43f5e',
-        ringColor: '#fb7185',
-        innerPanelBg: 'bg-[#18181b] text-white',
-        subText: 'text-rose-200',
+        frameBorder: '#e11d48',
+        stripeA: '#fda4af',
+        stripeB: '#fde047',
+        badgeBg: '#e11d48',
+        innerBg: '#ffd6df',
+        innerBorder: 'rgba(190,18,60,0.26)',
+        innerDivider: 'rgba(190,18,60,0.18)',
         footerLabelStyle: {
             color: '#ffffff',
-            textShadow: makeOutlineShadow('#0f172a', '#0f172a', 1.6),
+            textShadow: makeOutlineShadow('#881337', '#9f1239', 1.6),
         },
-        cornerBg: '#ffe4e6',
-        lvAccent: '#be123c',
-        isLightPanel: false,
+        cornerBg: '#ffd6df',
+        lvAccent: '#9f1239',
     },
     ADVANCED: {
         label: 'ADVANCED',
-        frameBg: '#facc15',
-        ringColor: '#fde047',
-        innerPanelBg: 'bg-white text-slate-900',
-        subText: 'text-slate-600',
+        frameBg: '#fbbf24',
+        frameBorder: '#d97706',
+        stripeA: '#fde68a',
+        stripeB: '#f59e0b',
+        badgeBg: '#d97706',
+        innerBg: '#fef0b3',
+        innerBorder: 'rgba(180,83,9,0.26)',
+        innerDivider: 'rgba(180,83,9,0.18)',
         footerLabelStyle: {
             color: '#ffffff',
-            textShadow: makeOutlineShadow('#0f172a', '#0f172a', 1.6),
+            textShadow: makeOutlineShadow('#78350f', '#92400e', 1.6),
         },
-        cornerBg: '#fef9c3',
-        lvAccent: '#b45309',
-        isLightPanel: true,
+        cornerBg: '#fef0b3',
+        lvAccent: '#92400e',
     },
     BASIC: {
         label: 'BASIC',
         frameBg: '#22c55e',
-        ringColor: '#4ade80',
-        innerPanelBg: 'bg-white text-slate-900',
-        subText: 'text-slate-600',
+        frameBorder: '#16a34a',
+        stripeA: '#86efac',
+        stripeB: '#4ade80',
+        badgeBg: '#16a34a',
+        innerBg: '#ccf7dc',
+        innerBorder: 'rgba(21,128,61,0.26)',
+        innerDivider: 'rgba(21,128,61,0.18)',
         footerLabelStyle: {
             color: '#ffffff',
-            textShadow: makeOutlineShadow('#0f172a', '#0f172a', 1.6),
+            textShadow: makeOutlineShadow('#14532d', '#166534', 1.6),
         },
-        cornerBg: '#dcfce7',
-        lvAccent: '#15803d',
-        isLightPanel: true,
+        cornerBg: '#ccf7dc',
+        lvAccent: '#166534',
     },
 };
 
@@ -109,7 +126,7 @@ export default function CourseDetailTabCard({
             <div className="flex items-end justify-between pr-0.5">
                 <div
                     className="relative z-10 inline-flex items-center px-2.5 pt-1.5 pb-1 rounded-t-xl border-t-2 border-x-2 translate-y-[2px]"
-                    style={{ background: theme.frameBg, borderColor: 'rgba(15,23,42,0.22)' }}
+                    style={{ background: theme.frameBg, borderColor: theme.frameBorder }}
                 >
                     <span className="px-2 py-0.5 rounded-full bg-white shadow-sm inline-flex items-center gap-0.5 text-[10.5px] font-black tracking-wide leading-none">
                         <span className="text-[#ef4444]">U</span>
@@ -134,44 +151,51 @@ export default function CourseDetailTabCard({
                     </div>
                 ) : (
                     <div className="mb-1 flex items-center gap-1">
-                        <span className="px-2 py-0.5 rounded-sm bg-slate-900/10 text-slate-600 font-mono text-[9.5px] font-black tracking-wider">
+                        <span className="px-2 py-0.5 rounded-sm bg-slate-900/10 text-slate-700 font-mono text-[9.5px] font-black tracking-wider">
                             {course.slot}节 · {course.time}
                         </span>
                     </div>
                 )}
             </div>
 
-            {/* 主体卡片：干净纯色舞萌文件夹外框 */}
+            {/* 主体卡片：干净纯色舞萌文件夹外框（零圆环，B40 同源斜切纯色几何色带点缀） */}
             <div
                 className="relative rounded-xl rounded-tl-none overflow-hidden border-2 shadow-sm"
-                style={{ background: theme.frameBg, borderColor: 'rgba(15,23,42,0.22)' }}
+                style={{ background: theme.frameBg, borderColor: theme.frameBorder }}
             >
-                {/* 极简几何圆环底纹 */}
                 <div
-                    className="pointer-events-none absolute -top-10 -right-8 w-52 h-52 rounded-full border-[14px] opacity-55"
-                    style={{ borderColor: theme.ringColor }}
+                    className="pointer-events-none absolute top-0 right-10 bottom-0 w-7 -skew-x-12 opacity-30"
+                    style={{ background: theme.stripeA }}
+                />
+                <div
+                    className="pointer-events-none absolute top-0 right-4 bottom-0 w-2.5 -skew-x-12 opacity-30"
+                    style={{ background: theme.stripeB }}
                 />
 
-                {/* 内嵌信息面板 */}
+                {/* 内嵌信息面板：同色系柔浅底 + 切课 150ms 零过冲淡入微滑 */}
                 <div className="relative z-10 p-2 pb-1.5">
-                    <div className={`rounded-lg p-2.5 border border-black/15 space-y-2 ${theme.innerPanelBg}`}>
-                        {/* 曲绘 + 课程名 + 时间地点 */}
+                    <div
+                        key={course.id}
+                        className="detail-tab-enter rounded-lg p-2.5 border text-slate-900 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+                        style={{ background: theme.innerBg, borderColor: theme.innerBorder }}
+                    >
+                        {/* 矢量程序化曲绘 + 课程名 + 时间地点 */}
                         <div className="flex items-center gap-2.5">
-                            {jacketUrl && (
-                                <img
-                                    src={jacketUrl}
-                                    alt={course.name}
-                                    className="w-12 h-12 shrink-0 rounded-md border border-black/15 object-cover shadow-sm"
-                                />
-                            )}
+                            <div
+                                className="w-12 h-12 shrink-0 rounded-md overflow-hidden shadow-sm border"
+                                style={{ borderColor: isBoss ? '#e11d48' : theme.innerBorder }}
+                            >
+                                <CourseJacketArt course={course} size="md" className="w-full h-full" />
+                            </div>
                             <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5">
-                                    <span className={`px-1.5 py-0.5 rounded-sm text-[9.5px] font-black ${
-                                        isBoss ? 'bg-rose-600 text-white' : 'bg-slate-800 text-white'
-                                    }`}>
+                                    <span
+                                        className="px-1.5 py-0.5 rounded-sm text-[9.5px] font-black text-white"
+                                        style={{ background: isBoss ? '#e11d48' : theme.badgeBg }}
+                                    >
                                         {isBoss ? '期末' : `${course.slot}节`}
                                     </span>
-                                    <span className={`text-[11px] font-mono font-bold truncate ${theme.subText}`}>
+                                    <span className="text-[11px] font-mono font-bold truncate text-slate-500">
                                         {course.time}
                                     </span>
                                     {course.isCustom && (
@@ -179,35 +203,36 @@ export default function CourseDetailTabCard({
                                             type="button"
                                             onClick={onDelete}
                                             title="移除此自定义课程"
-                                            className="ml-auto px-1.5 py-0.5 bg-slate-200 hover:bg-rose-600 text-slate-800 hover:text-white text-[10px] font-black cursor-pointer"
+                                            className="ml-auto px-1.5 py-0.5 rounded-sm bg-slate-100 hover:bg-rose-600 text-slate-700 hover:text-white text-[10px] font-black cursor-pointer arcade-press"
                                         >
                                             ✕
                                         </button>
                                     )}
                                 </div>
-                                <div className="text-[14.5px] font-black truncate mt-0.5 leading-snug">
+                                <div className="text-[14.5px] font-black truncate mt-0.5 leading-snug text-slate-900">
                                     {course.name}
                                 </div>
-                                <div className={`text-[11px] font-semibold truncate mt-0.5 ${theme.subText}`}>
+                                <div className="text-[11px] font-semibold truncate mt-0.5 text-slate-500">
                                     📍 {course.room}{!isBoss && course.teacher ? ` · ${course.teacher}` : ''}
                                 </div>
                             </div>
                         </div>
 
-                        {/* 期末魔王曲：直角几何血量条 + 来源芯片 */}
+                        {/* 期末魔王曲：同色系深槽直角血量条 + 饱和来源芯片（零纯白块） */}
                         {isBoss && (
-                            <div className={`border-2 p-2 space-y-1.5 ${
-                                theme.isLightPanel ? 'bg-slate-50 border-slate-900' : 'bg-slate-950 border-slate-700'
-                            }`}>
+                            <div
+                                className="rounded-md border p-2 space-y-1.5 bg-slate-900/[0.06]"
+                                style={{ borderColor: theme.innerBorder }}
+                            >
                                 <div className="flex items-center justify-between gap-2 text-[10px] font-black">
                                     <span className={
                                         course.bossSettled && course.bossResult === 'clear'
-                                            ? 'text-emerald-500'
+                                            ? 'text-emerald-700'
                                             : bossDead
-                                                ? 'text-rose-500'
-                                                : theme.isLightPanel
-                                                    ? 'text-slate-800'
-                                                    : (course.bossEntryLife === 1 ? 'text-rose-400' : 'text-amber-300')
+                                                ? 'text-rose-700'
+                                                : course.bossEntryLife === 1
+                                                    ? 'text-rose-700'
+                                                    : 'text-slate-900'
                                     }>
                                         {course.bossSettled
                                             ? (course.bossResult === 'clear'
@@ -219,20 +244,20 @@ export default function CourseDetailTabCard({
                                                     ? `⚠ 入场残血 ${remLife}/${maxLife}`
                                                     : `🛡 满血待战 ${remLife}/${maxLife}`}
                                     </span>
-                                    <span className={`shrink-0 font-mono ${theme.isLightPanel ? 'text-slate-600' : 'text-rose-300'}`}>
+                                    <span className="shrink-0 font-mono text-slate-700">
                                         {Math.round(lifePct)}%
                                     </span>
                                 </div>
-                                <div className={`h-2.5 w-full border border-slate-900 overflow-hidden ${theme.isLightPanel ? 'bg-slate-200' : 'bg-slate-800'}`}>
+                                <div className="h-2.5 w-full rounded-sm border border-slate-900/20 overflow-hidden bg-slate-900/15">
                                     <div
                                         className={`h-full transition-all duration-300 ${
                                             bossDead
-                                                ? 'bg-slate-500'
+                                                ? 'bg-slate-600'
                                                 : lifePct <= 30
                                                     ? 'bg-rose-600'
                                                     : lifePct <= 70
-                                                        ? 'bg-amber-400'
-                                                        : 'bg-emerald-500'
+                                                        ? 'bg-amber-500'
+                                                        : 'bg-emerald-600'
                                         }`}
                                         style={{ width: `${lifePct}%` }}
                                     />
@@ -242,14 +267,14 @@ export default function CourseDetailTabCard({
                                         {course.bossLifeLogs.map((lg, li) => (
                                             <span
                                                 key={li}
-                                                className={`px-1.5 py-0.5 text-[9.5px] font-bold border ${
+                                                className={`px-1.5 py-0.5 rounded-sm text-[9.5px] font-bold border ${
                                                     lg.tone === 'bad'
-                                                        ? (theme.isLightPanel ? 'bg-rose-100 border-rose-400 text-rose-800' : 'bg-rose-950 border-rose-500 text-rose-200')
+                                                        ? 'bg-rose-200/80 border-rose-400/80 text-rose-900'
                                                         : lg.tone === 'warn'
-                                                            ? (theme.isLightPanel ? 'bg-amber-100 border-amber-400 text-amber-800' : 'bg-amber-950 border-amber-500 text-amber-200')
+                                                            ? 'bg-amber-200/80 border-amber-500/70 text-amber-950'
                                                             : lg.tone === 'good'
-                                                                ? (theme.isLightPanel ? 'bg-emerald-100 border-emerald-400 text-emerald-800' : 'bg-emerald-950 border-emerald-500 text-emerald-200')
-                                                                : (theme.isLightPanel ? 'bg-slate-200 border-slate-400 text-slate-700' : 'bg-slate-800 border-slate-600 text-slate-300')
+                                                                ? 'bg-emerald-200/80 border-emerald-500/70 text-emerald-900'
+                                                                : 'bg-slate-900/10 border-slate-900/20 text-slate-800'
                                                 }`}
                                             >
                                                 {lg.text}
@@ -261,18 +286,21 @@ export default function CourseDetailTabCard({
                         )}
 
                         {/* 课题曲说明 + 奖励 + 严格时间闸门按钮 */}
-                        <div className="pt-1 border-t border-black/5 flex items-center justify-between gap-2.5 text-[11px]">
+                        <div
+                            className="pt-1.5 border-t flex items-center justify-between gap-2.5 text-[11px]"
+                            style={{ borderColor: theme.innerDivider }}
+                        >
                             <div className="min-w-0 space-y-0.5">
                                 <div className={`font-bold truncate leading-snug ${
                                     isBoss
-                                        ? (theme.isLightPanel ? 'text-rose-700' : 'text-rose-300')
+                                        ? 'text-rose-600'
                                         : isChallenge
-                                            ? (theme.isLightPanel ? 'text-[#db2777]' : 'text-pink-300')
-                                            : theme.subText
+                                            ? 'text-[#db2777]'
+                                            : 'text-slate-600'
                                 }`}>
                                     {course.challengeText}
                                 </div>
-                                <div className={`font-bold truncate leading-snug ${theme.isLightPanel ? 'text-amber-700' : 'text-amber-300'}`}>
+                                <div className="font-bold truncate leading-snug text-amber-700">
                                     {isBoss ? '🏆' : '🎁'} {course.reward.kind}：{course.reward.name}
                                 </div>
                             </div>
@@ -283,13 +311,11 @@ export default function CourseDetailTabCard({
                                     ? `需过${isBoss ? '考试' : '本节'}结束时间 (${String(course.time || '').split('-')[1] || ''}) 后才可完走`
                                     : undefined}
                                 onClick={onComplete}
-                                className={`shrink-0 px-3 py-1.5 rounded-md font-black text-[11px] cursor-pointer transition disabled:opacity-55 disabled:cursor-not-allowed ${
+                                className={`shrink-0 px-3 py-1.5 rounded-md font-black text-[11px] cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed ${
                                     course.status === 'clear'
                                         ? 'bg-emerald-500 text-white border border-emerald-600 shadow-sm'
                                         : !course.hasEnded
-                                            ? (theme.isLightPanel
-                                                ? 'bg-slate-100 text-slate-500 border border-slate-300'
-                                                : 'bg-slate-800 text-slate-400 border border-slate-600')
+                                            ? 'bg-white/70 text-slate-700 border border-slate-900/15'
                                             : 'flat-btn bg-rose-500 hover:bg-rose-600 text-white'
                                 }`}
                             >
@@ -311,7 +337,7 @@ export default function CourseDetailTabCard({
                     </div>
                 </div>
 
-                {/* 底部：左下大号硬描边难度名 + 右下内凹圆弧纯色角标 LV XX.X */}
+                {/* 底部：左下大号硬描边难度名 + 右下内凹圆弧纯白角标 LV XX.X */}
                 <div className="relative z-10 flex items-end justify-between pl-3.5 pt-0.5">
                     <div
                         className="pb-1.5 text-[22px] sm:text-[24px] font-black tracking-wide leading-none select-none"
@@ -321,8 +347,8 @@ export default function CourseDetailTabCard({
                     </div>
 
                     <div
-                        className="relative pl-4 pr-3 pt-1.5 pb-1 rounded-tl-[20px] border-t border-l border-slate-900/25 flex items-baseline gap-0.5 min-w-[104px] justify-end"
-                        style={{ background: theme.cornerBg }}
+                        className="relative pl-4 pr-3 pt-1.5 pb-1 rounded-tl-[20px] border-t border-l flex items-baseline gap-0.5 min-w-[104px] justify-end"
+                        style={{ background: theme.cornerBg, borderColor: theme.innerBorder }}
                     >
                         <span
                             className="text-[11px] font-black tracking-wider leading-none mr-1"

@@ -6,12 +6,14 @@ import { evaluateDans, evaluatePlates, evaluateTitles } from './achievements.js'
  */
 
 export const DIFFICULTY_RULES = [
+    // 课程设计/综合实践：高于普通实验，低于硬核理论压轴课（保留真实学科图标，叠加 LAB 角标）
+    { key: 'course_design', label: '课程设计/实践', icon: 'lab', match: /课程设计|综合设计|毕业设计|毕业论文|创新实践|工程设计/i, mul: 1.15 },
     // 实验/实习/实训：与理论课区分权重（放在压轴核心课之前，避免如「模拟电子技术实验」被抬升至 1.45）
-    { key: 'lab', label: '实验/实践', icon: 'lab', match: /实验|实习|实训|金工|工程训练|课程设计|综合设计|工程认识/i, mul: 1.00 },
+    { key: 'lab', label: '实验/实践', icon: 'lab', match: /实验|实习|实训|金工|工程训练|工程认识|上机/i, mul: 1.02 },
     // REMASTER 白紫 (1.45)：全专业公认压轴硬核大课 / 考研核心课
     {
         key: 'remaster_core', label: '压轴核心硬课', icon: 'math',
-        match: /高等数学A|数学分析|复变函数|泛函分析|偏微分|数学物理方法|量子力学|理论力学|材料力学|流体力学|工程热力学|统计力学|工程光学|物理光学|应用光学|激光原理|电磁场与电磁波|自动控制原理|现代控制|数字信号处理|信号与系统|通信原理|编译原理|操作系统|机器学习|深度学习|人工智能原理|数据结构与算法|微机原理|模拟电子技术|数字电子技术|高频电子|物理化学|化工原理|计量经济学|中级财务会计|高级财务|高级微观|高级宏观|金融工程|衍生金融|公司金融|审计学|时间序列|精算|民法总论|物权法|债法|刑法总论|刑法分论|宪法学|行政法|民事诉讼法|刑事诉讼法|知识产权法|国际私法|国际经济法|传播理论|新闻评论|高级英语|高级日语|高级德语|高级法语|同声传译|交替传译|英语笔译|英语口译|翻译理论|视觉传达设计|工业设计|产品设计|交互设计|UI设计|环境设计|包装设计|空间设计|三维建模|动画原理|生物医学信号|医学影像|医用电子|生物力学|分子生物学|细胞生物学|药理学|解剖学|生理学|病理学|生物化学/i,
+        match: /高等数学A|微积分A|数学分析|复变函数|泛函分析|偏微分|数学物理方法|大学物理A|量子力学|理论力学|材料力学|流体力学|工程热力学|统计力学|工程光学|物理光学|应用光学|激光原理|电磁场与电磁波|自动控制原理|现代控制|数字信号处理|信号与系统|通信原理|编译原理|操作系统|计算机组成原理|机器学习|深度学习|人工智能原理|数据结构与算法|微机原理|模拟电子技术|数字电子技术|高频电子|物理化学|化工原理|计量经济学|中级财务会计|高级财务|高级微观|高级宏观|金融工程|衍生金融|公司金融|审计学|时间序列|精算|民法总论|物权法|债法|刑法总论|刑法分论|宪法学|行政法|民事诉讼法|刑事诉讼法|知识产权法|国际私法|国际经济法|传播理论|新闻评论|高级英语|高级日语|高级德语|高级法语|同声传译|交替传译|英语笔译|英语口译|翻译理论|视觉传达设计|工业设计|产品设计|交互设计|UI设计|环境设计|包装设计|空间设计|三维建模|动画原理|生物医学信号|医学影像|医用电子|生物力学|分子生物学|细胞生物学|药理学|解剖学|生理学|病理学|生物化学/i,
         mul: 1.45,
     },
     // MASTER 紫 (1.30–1.39)：基础数理、光电仪器、电子与核心编程
@@ -35,18 +37,29 @@ export const DIFFICULTY_RULES = [
 ];
 
 export function detectCourseMeta(course) {
-    const name = course.courseName || '';
-    const category = course.courseCategory || '';
+    const name = course?.courseName || '';
+    const category = course?.courseCategory || '';
     for (const rule of DIFFICULTY_RULES) {
         if (rule.match.test(name)) {
-            // 实验/实习/实训：保留 1.00 实践倍率，但匹配真实学科图标（不再一律画化学烧瓶），仅在封面叠加 LAB 角标
-            if (rule.key === 'lab') {
-                const sub = DIFFICULTY_RULES.find(r => r.key !== 'remaster_core' && r.key !== 'lab' && r.match.test(name));
-                return { key: rule.key, label: rule.label, icon: sub?.icon || 'lab', mul: rule.mul, isLab: true };
+            // 课程设计 / 实验 / 实习 / 实训：保留实践倍率，同时匹配真实学科图标并叠加 LAB 角标
+            if (rule.key === 'lab' || rule.key === 'course_design') {
+                const sub = DIFFICULTY_RULES.find(
+                    r => r.key !== 'remaster_core' && r.key !== 'lab' && r.key !== 'course_design' && r.match.test(name)
+                );
+                return {
+                    key: rule.key,
+                    label: rule.label,
+                    icon: sub?.icon || 'lab',
+                    mul: rule.mul,
+                    isLab: true,
+                    isCourseDesign: rule.key === 'course_design',
+                };
             }
             // 压轴核心课若属于光学/物理/电子/编程/化学/经管，保留其专属封面图标，仅提升难度倍率到 1.45 (白紫 REMASTER)
             if (rule.key === 'remaster_core') {
-                const sub = DIFFICULTY_RULES.find(r => r.key !== 'remaster_core' && r.key !== 'lab' && r.match.test(name));
+                const sub = DIFFICULTY_RULES.find(
+                    r => r.key !== 'remaster_core' && r.key !== 'lab' && r.key !== 'course_design' && r.match.test(name)
+                );
                 return { key: sub?.key || 'math', label: rule.label, icon: sub?.icon || 'math', mul: rule.mul };
             }
             return { key: rule.key, label: rule.label, icon: rule.icon, mul: rule.mul };
@@ -55,28 +68,30 @@ export function detectCourseMeta(course) {
     // 第 2 层兜底：按教务系统返回的课程类别 courseCategory 自动归类
     if (/体育/.test(category)) return { key: 'pe', label: '体育', icon: 'pe', mul: 0.85 };
     if (/美育|艺术/.test(category)) return { key: 'art', label: '艺术', icon: 'art', mul: 0.90 };
-    if (/实践|实验|实习|课程设计/.test(category)) return { key: 'lab', label: '实验/实践', icon: 'lab', mul: 1.00 };
+    if (/课程设计|毕业设计|综合设计/.test(category)) return { key: 'course_design', label: '课程设计/实践', icon: 'lab', mul: 1.15, isLab: true, isCourseDesign: true };
+    if (/实践|实验|实习/.test(category)) return { key: 'lab', label: '实验/实践', icon: 'lab', mul: 1.02, isLab: true };
     if (/通识/.test(category)) return { key: 'general', label: '通识课', icon: 'general', mul: 0.95 };
     // 第 3 层兜底：未知专业课统一按理论课归类（精装书本封面 + 确定性配色）
     return { key: 'general', label: '理论课', icon: 'general', mul: 1.00 };
 }
 
 /**
- * 计算单科定数 D（maimai 风格，落在 0 ~ 15.0）
- * 高段（≥11）保持原曲线不变；低段向下拉伸，让低学分/低难度课程真正拿到低定数（不再统一垫在 10.0）
+ * 计算单科定数 D（maimai 风格，落在 5.0 ~ 15.0）
+ * 高段（≥11）保持原曲线不变；低段向下拉伸，让低学分/低难度课程拿到区分度合理的低定数
  */
 export function calcConstant(course, overrideMul = null) {
-    const credit = Math.max(0.25, Number(course.credit) || 1);
-    const meta = detectCourseMeta(course);
+    const safeCourse = course || {};
+    const credit = Math.max(0.25, Number(safeCourse.credit) || 1);
+    const meta = detectCourseMeta(safeCourse);
     const diffMul = overrideMul != null && Number.isFinite(Number(overrideMul))
         ? Number(overrideMul)
         : meta.mul;
-    const examMul = course.examMethod === '考试' ? 1.05 : 1.0;
+    const examMul = (safeCourse.isExam || /考试/.test(String(safeCourse.examMethod || ''))) ? 1.05 : 1.0;
     // 非线性学分曲线 credit^0.6：避免 6 学分高数一家独大，让 2~3 学分硬核专业课也能站上 13.0~14.0
     const rawWeight = Math.pow(credit, 0.6) * diffMul * examMul;
     const baseD = 9.0 + rawWeight * 1.45;
     const rawD = baseD >= 11 ? baseD : 11 - (11 - baseD) * 3;
-    const clamped = Math.min(15.0, Math.max(0, rawD));
+    const clamped = Math.min(15.0, Math.max(5.0, rawD));
     return {
         constant: Math.round(clamped * 10) / 10,
         rawWeight: Math.round(rawWeight * 100) / 100,
@@ -381,12 +396,22 @@ export function buildB50Data(report, options = {}) {
         ? allShown.reduce((s, c) => s + c.scoreVal * (Number(c.credit) || 0), 0) / totalCredit
         : 0;
     const allCourses = [...past, ...current];
+    const gpaCreditSum = allCourses.reduce((s, c) => s + ((Number(c.credit) || 0) > 0 ? Number(c.credit) : 0), 0);
+    const computedGpa = gpaCreditSum
+        ? Math.round((allCourses.reduce((s, c) => s + (Number(c.gpa) || 0) * ((Number(c.credit) || 0) > 0 ? Number(c.credit) : 0), 0) / gpaCreditSum) * 100) / 100
+        : 0;
+    const summaryGpa = Number(report?.summary?.gpa ?? report?.overallGpa);
+    const effectiveGpa = Number.isFinite(summaryGpa) && summaryGpa > 0 ? summaryGpa : computedGpa;
+    const computedTotalCredit = Math.round(allCourses.reduce((s, c) => s + (c.scoreVal >= 60 ? (Number(c.credit) || 0) : 0), 0) * 100) / 100;
+    const summaryCredit = Number(report?.summary?.totalCredit);
+    const effectiveTotalCredit = Number.isFinite(summaryCredit) && summaryCredit > 0 ? summaryCredit : computedTotalCredit;
+
     const danResult = evaluateDans(allCourses);
     const plateResult = evaluatePlates(allCourses, report);
     const titleResult = evaluateTitles(allCourses, {
         totalRating,
-        gpa: report?.summary?.gpa ?? 0,
-        totalCredit: report?.summary?.totalCredit ?? Math.round(totalCredit * 10) / 10,
+        gpa: effectiveGpa,
+        totalCredit: effectiveTotalCredit,
     });
     const dan = danResult.highestDan;
 
@@ -399,8 +424,8 @@ export function buildB50Data(report, options = {}) {
         b15Rating,
         totalRating,
         avgScore: Math.round(avgScore * 100) / 100,
-        gpa: report?.summary?.gpa ?? 0,
-        totalCredit: report?.summary?.totalCredit ?? Math.round(totalCredit * 10) / 10,
+        gpa: effectiveGpa,
+        totalCredit: effectiveTotalCredit,
         dan,
         danTiers: danResult.tiers,
         normalDanTiers: danResult.normalTiers,

@@ -50,10 +50,51 @@ function normalizeGrade(item) {
     };
 }
 
-const scoreOf = (g) => num(g.percentScore !== '' ? g.percentScore : g.score);
-const isPassed = (g) => g.gpa > 0 || scoreOf(g) >= 60;
+const FIVE_LEVEL_SCORE = {
+    '优': 95, '优秀': 95,
+    '良': 85, '良好': 85,
+    '中': 75, '中等': 75,
+    '及格': 65,
+    '不及格': 45,
+};
+
+const scoreOf = (g) => {
+    if (g.percentScore !== '' && g.percentScore != null && Number.isFinite(Number(g.percentScore))) {
+        return Number(g.percentScore);
+    }
+    const raw = String(g.score ?? '').trim();
+    if (raw !== '' && Number.isFinite(Number(raw))) return Number(raw);
+    if (raw in FIVE_LEVEL_SCORE) return FIVE_LEVEL_SCORE[raw];
+    return 0;
+};
+
+const isPfOrExempt = (g) => /^(通过|合格|不通过|不合格|免修|免考|缓考|缺考|取消|未录入|待录|无成绩|旷考)$/.test(String(g.score ?? '').trim())
+    && (g.percentScore === '' || g.percentScore == null);
+
+const isGpaCounted = (g) => {
+    const raw = String(g.score ?? '').trim();
+    if (g.credit <= 0) return false;
+    if (/^(缓考|缺考|免修|免考|取消|未录入|待录|无成绩|旷考)$/.test(raw)) return false;
+    if (/^(通过|合格|不通过|不合格)$/.test(raw) && !(g.gpa > 0) && (g.percentScore === '' || g.percentScore == null)) {
+        return false;
+    }
+    return (g.percentScore !== '' && g.percentScore != null && Number.isFinite(Number(g.percentScore)))
+        || (raw !== '' && Number.isFinite(Number(raw)))
+        || (raw in FIVE_LEVEL_SCORE)
+        || g.gpa > 0;
+};
+
+const isPassed = (g) => {
+    const raw = String(g.score ?? '').trim();
+    if (/^(通过|合格|免修|免考)$/.test(raw)) return true;
+    if (/^(不通过|不合格|缓考|缺考|取消|未录入|待录|无成绩|旷考|不及格)$/.test(raw)) return false;
+    return g.gpa > 0 || scoreOf(g) >= 60;
+};
 
 function calcCumulative(courses) {
+    if (!Array.isArray(courses) || courses.length === 0) {
+        return { totalCredit: 0, weightedScore: 0, gpa: 0 };
+    }
     const groups = new Map();
     for (const c of courses) {
         const key = c.courseId || c.courseName;
@@ -76,15 +117,15 @@ function calcCumulative(courses) {
             }
             return best;
         });
-        if (effective.credit > 0) {
-            if (isPassed(effective)) earnedCredit += effective.credit;
+        if (isPassed(effective)) earnedCredit += effective.credit;
+        if (isGpaCounted(effective) && !isPfOrExempt(effective)) {
             gpaW += effective.gpa * effective.credit;
             scoreW += scoreOf(effective) * effective.credit;
             totalW += effective.credit;
         }
     }
     return {
-        totalCredit: Math.round(earnedCredit * 10) / 10,
+        totalCredit: Math.round(earnedCredit * 100) / 100,
         weightedScore: totalW ? Math.round((scoreW / totalW) * 100) / 100 : 0,
         gpa: totalW ? Math.round((gpaW / totalW) * 100) / 100 : 0,
     };
@@ -114,13 +155,15 @@ function buildGradeReport(rawItems) {
     const semesters = [...map.values()]
         .sort((a, b) => (b.yearCode.localeCompare(a.yearCode) || Number(b.semesterCode) - Number(a.semesterCode)))
         .map(s => {
-            const totalCredit = s.courses.reduce((a, c) => a + c.credit, 0);
-            const w = (fn) => totalCredit
-                ? Math.round((s.courses.reduce((a, c) => a + fn(c) * c.credit, 0) / totalCredit) * 100) / 100
+            const totalCredit = s.courses.reduce((a, c) => a + (isPassed(c) ? c.credit : 0), 0);
+            const counted = s.courses.filter(c => isGpaCounted(c) && !isPfOrExempt(c));
+            const gpaCredits = counted.reduce((a, c) => a + c.credit, 0);
+            const w = (fn) => gpaCredits
+                ? Math.round((counted.reduce((a, c) => a + fn(c) * c.credit, 0) / gpaCredits) * 100) / 100
                 : 0;
             return {
                 ...s,
-                totalCredit: Math.round(totalCredit * 10) / 10,
+                totalCredit: Math.round(totalCredit * 100) / 100,
                 weightedScore: w(scoreOf),
                 gpa: w(c => c.gpa),
             };
@@ -173,10 +216,25 @@ function normalizeCourseName(name) {
         .toLowerCase()
         .replace(/（/g, '(')
         .replace(/）/g, ')')
+        .replace(/【/g, '[')
+        .replace(/】/g, ']')
+        .replace(/Ⅰ/g, '1')
+        .replace(/Ⅱ/g, '2')
+        .replace(/Ⅲ/g, '3')
+        .replace(/Ⅳ/g, '4')
+        .replace(/\[[^\]]*\]/g, '')
         .replace(/\s+/g, '')
-        .replace(/\((\d+)组\)/g, '')
+        .replace(/\((?:\d+组|双语|全英文|重修|实验班|卓越班|荣誉班|单班|合班)\)/g, '')
         .replace(/[_\-—·]/g, '')
         .trim();
+}
+
+function stripCourseParens(name) {
+    return normalizeCourseName(name).replace(/\([^)]*\)/g, '').trim();
+}
+
+function isLabLikeCourse(name) {
+    return /(实验|实训|实习|课程设计|综合设计|上机)/.test(String(name || ''));
 }
 
 async function fetchTronClassNative(expectedStudentId) {
@@ -348,25 +406,37 @@ async function fetchTronClassNative(expectedStudentId) {
             try {
                 const exRes = await tronGet(`/api/courses/${courseId}/exams`);
                 const exams = Array.isArray(exRes) ? exRes : (exRes?.exams || exRes?.data || []);
-                if (!exams.length) return { total: 0, submitted: 0, avgScore: null };
+                if (!exams.length) return { total: 0, submitted: 0, avgScore: null, items: [] };
                 const results = await mapLimit(exams, 4, async (ex) => {
                     const exId = Number(ex?.id || 0);
-                    if (!exId) return { submitted: false, score: null };
+                    const title = String(ex?.title || ex?.name || '随堂测验').trim();
+                    const startAt = ex?.start_time || ex?.created_at || ex?.publish_time || null;
+                    const endAt = ex?.end_time || ex?.deadline || ex?.due_date || null;
+                    if (!exId) return { id: 0, title, startAt, endAt, submitted: false, score: null };
                     try {
                         const subRes = await tronGet(`/api/exams/${exId}/submissions`);
                         const subs = Array.isArray(subRes) ? subRes : (subRes?.submissions || subRes?.data || []);
-                        if (!subs.length) return { submitted: false, score: null };
+                        if (!subs.length) return { id: exId, title, startAt, endAt, submitted: false, score: null };
                         const scores = subs.map(s => Number(s?.score ?? s?.final_score ?? NaN)).filter(Number.isFinite);
-                        return { submitted: true, score: scores.length ? Math.max(...scores) : null };
+                        return { id: exId, title, startAt, endAt, submitted: true, score: scores.length ? Math.max(...scores) : null };
                     } catch {
-                        return { submitted: false, score: null };
+                        return { id: exId, title, startAt, endAt, submitted: false, score: null };
                     }
                 });
-                const scores = results.map(r => r.score).filter(s => s != null);
+                const valid = results.filter(Boolean);
+                const scores = valid.map(r => r.score).filter(s => s != null);
                 return {
                     total: exams.length,
-                    submitted: results.filter(r => r.submitted).length,
+                    submitted: valid.filter(r => r.submitted).length,
                     avgScore: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
+                    items: valid.map(r => ({
+                        id: r.id,
+                        title: r.title || '随堂测验',
+                        startAt: r.startAt || null,
+                        endAt: r.endAt || null,
+                        submitted: Boolean(r.submitted),
+                        score: r.score,
+                    })),
                 };
             } catch {
                 return null;
@@ -440,7 +510,12 @@ function matchAttendance(built, tronResult) {
         const hint = tc.termHint.replace(/\s+/g, '');
         const y = String(c.yearCode || c.year || '').slice(0, 4);
         const sTitle = String(sem?.title || '');
-        if (y && /\d{4}/.test(hint) && !hint.includes(y)) return false;
+        const rangeM = hint.match(/(\d{4})[-~至/](\d{4})/);
+        if (y && rangeM) {
+            if (rangeM[1] !== y) return false;
+        } else if (y && /\d{4}/.test(hint) && !hint.includes(y)) {
+            return false;
+        }
         const semNum = String(c.semester || '');
         if (semNum && /第([123])学期/.test(hint)) {
             if (hint.match(/第([123])学期/)?.[1] !== semNum) return false;
@@ -460,7 +535,22 @@ function matchAttendance(built, tronResult) {
             const exactTerm = exactAll.filter(tc => termCompatible(sem, c, tc));
             let matched = exactTerm.length === 1 ? exactTerm[0] : (exactAll.length === 1 ? exactAll[0] : null);
             if (!matched && targetNorm.length >= 2) {
-                const subAll = tronResult.courses.filter(tc => tc.normName && tc.normName.length >= 2 && (tc.normName.includes(targetNorm) || targetNorm.includes(tc.normName)));
+                const targetLab = isLabLikeCourse(c.courseName);
+                const targetBare = stripCourseParens(c.courseName);
+                const bareAll = targetBare.length >= 2
+                    ? tronResult.courses.filter(tc => stripCourseParens(tc.courseName) === targetBare && isLabLikeCourse(tc.courseName) === targetLab)
+                    : [];
+                const bareTerm = bareAll.filter(tc => termCompatible(sem, c, tc));
+                if (bareTerm.length === 1) matched = bareTerm[0];
+                else if (bareTerm.length === 0 && bareAll.length === 1) matched = bareAll[0];
+            }
+            if (!matched && targetNorm.length >= 2) {
+                const targetLab = isLabLikeCourse(c.courseName);
+                const subAll = tronResult.courses.filter(
+                    tc => tc.normName && tc.normName.length >= 2
+                        && isLabLikeCourse(tc.courseName) === targetLab
+                        && (tc.normName.includes(targetNorm) || targetNorm.includes(tc.normName))
+                );
                 const subTerm = subAll.filter(tc => termCompatible(sem, c, tc));
                 if (subTerm.length === 1) matched = subTerm[0];
                 else if (subTerm.length === 0 && subAll.length === 1) matched = subAll[0];
@@ -495,6 +585,15 @@ function matchAttendance(built, tronResult) {
         courseName: tc.courseName,
         normName: tc.normName,
         termHint: tc.termHint,
+        fullAttendance: Boolean(tc.fullAttendance),
+        attendance: tc.total > 0 ? {
+            total: tc.total,
+            attended: tc.present,
+            missed: tc.absent,
+            late: tc.late,
+            leave: tc.leave,
+            earlyLeave: tc.earlyLeave,
+        } : null,
         homework: tc.homework || null,
         exams: tc.exams || null,
     }));

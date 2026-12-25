@@ -35,7 +35,7 @@ export function getProfile() {
         nickname: '',
         avatarDataUrl: '',
         titleText: '上海理工大学',
-        subTitleText: 'USST · ACADEMIC B50',
+        subTitleText: 'USST · ACADEMIC B40',
     });
 }
 

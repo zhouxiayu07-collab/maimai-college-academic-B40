@@ -24,17 +24,32 @@ function withTimeout(signalMs = DEFAULT_TIMEOUT_MS) {
 }
 
 /**
- * 归一化课程名用于跨平台匹配（忽略空白、全角/半角括号、末尾学分/组号标记）
+ * 归一化课程名用于跨平台匹配（忽略空白、全角/半角括号、罗马数字、方括号与组号/双语噪声标签）
  */
 export function normalizeCourseName(name) {
     return String(name || '')
         .toLowerCase()
         .replace(/（/g, '(')
         .replace(/）/g, ')')
+        .replace(/【/g, '[')
+        .replace(/】/g, ']')
+        .replace(/Ⅰ/g, '1')
+        .replace(/Ⅱ/g, '2')
+        .replace(/Ⅲ/g, '3')
+        .replace(/Ⅳ/g, '4')
+        .replace(/\[[^\]]*\]/g, '')
         .replace(/\s+/g, '')
-        .replace(/\((\d+)组\)/g, '')
+        .replace(/\((?:\d+组|双语|全英文|重修|实验班|卓越班|荣誉班|单班|合班)\)/g, '')
         .replace(/[_\-—·]/g, '')
         .trim();
+}
+
+export function stripCourseParens(name) {
+    return normalizeCourseName(name).replace(/\([^)]*\)/g, '').trim();
+}
+
+export function isLabLikeCourse(name) {
+    return /(实验|实训|实习|课程设计|综合设计|上机)/.test(String(name || ''));
 }
 
 /**
@@ -360,28 +375,32 @@ async function fetchCourseExamStats(courseId, sessionId) {
         const examRes = await tronGetJson(`/api/courses/${courseId}/exams`, sessionId);
         const exams = Array.isArray(examRes) ? examRes : (examRes?.exams || examRes?.data || []);
         if (exams.length === 0) {
-            return { total: 0, submitted: 0, avgScore: null };
+            return { total: 0, submitted: 0, avgScore: null, items: [] };
         }
 
         const results = await mapWithConcurrency(exams, 4, async (ex) => {
             const exId = Number(ex?.id || 0);
-            if (!exId) return { submitted: false, score: null };
+            const title = String(ex?.title || ex?.name || '随堂测验').trim();
+            const startAt = ex?.start_time || ex?.created_at || ex?.publish_time || null;
+            const endAt = ex?.end_time || ex?.deadline || ex?.due_date || null;
+            if (!exId) return { id: 0, title, startAt, endAt, submitted: false, score: null };
             try {
                 const subRes = await tronGetJson(`/api/exams/${exId}/submissions`, sessionId);
                 const list = Array.isArray(subRes) ? subRes : (subRes?.submissions || subRes?.data || []);
-                if (!list.length) return { submitted: false, score: null };
+                if (!list.length) return { id: exId, title, startAt, endAt, submitted: false, score: null };
                 const latest = list[list.length - 1];
                 const rawScore = latest?.score ?? latest?.final_score;
                 const parsed = rawScore !== '' && rawScore != null ? Number(rawScore) : NaN;
-                return { submitted: true, score: Number.isFinite(parsed) ? parsed : null };
+                return { id: exId, title, startAt, endAt, submitted: true, score: Number.isFinite(parsed) ? parsed : null };
             } catch {
-                return { submitted: false, score: null };
+                return { id: exId, title, startAt, endAt, submitted: false, score: null };
             }
         });
 
+        const valid = results.filter(Boolean);
         let submitted = 0;
         const scores = [];
-        for (const r of results.filter(Boolean)) {
+        for (const r of valid) {
             if (r.submitted) submitted++;
             if (r.score != null) scores.push(r.score);
         }
@@ -391,6 +410,14 @@ async function fetchCourseExamStats(courseId, sessionId) {
             avgScore: scores.length
                 ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
                 : null,
+            items: valid.map(r => ({
+                id: r.id,
+                title: r.title || '随堂测验',
+                startAt: r.startAt || null,
+                endAt: r.endAt || null,
+                submitted: Boolean(r.submitted),
+                score: r.score,
+            })),
         };
     } catch {
         return null;
@@ -527,7 +554,12 @@ export function matchAttendanceToReport(report, tronResult) {
         const hint = tc.termHint.replace(/\s+/g, '');
         const y = String(c.yearCode || c.year || '').slice(0, 4);
         const sTitle = String(sem?.title || '');
-        if (y && /\d{4}/.test(hint) && !hint.includes(y)) return false;
+        const rangeM = hint.match(/(\d{4})[-~至/](\d{4})/);
+        if (y && rangeM) {
+            if (rangeM[1] !== y) return false;
+        } else if (y && /\d{4}/.test(hint) && !hint.includes(y)) {
+            return false;
+        }
         const semNum = String(c.semester || '');
         if (semNum && /第([123])学期/.test(hint)) {
             const hSem = hint.match(/第([123])学期/)?.[1];
@@ -550,10 +582,23 @@ export function matchAttendanceToReport(report, tronResult) {
             const exactTerm = exactAll.filter(tc => termCompatible(sem, c, tc));
             let matched = exactTerm.length === 1 ? exactTerm[0] : (exactAll.length === 1 ? exactAll[0] : null);
 
-            // 2) 退回包含匹配：仅在「同学期候选唯一」或「全局候选唯一」且短名 ≥2 字时才采用，避免误配同名/近似课
+            // 2) 退回去括号匹配 & 包含匹配（防止理论课误配同名实验/课设课）
             if (!matched && targetNorm.length >= 2) {
+                const targetLab = isLabLikeCourse(c.courseName);
+                const targetBare = stripCourseParens(c.courseName);
+                const bareAll = targetBare.length >= 2
+                    ? tronResult.courses.filter(tc => stripCourseParens(tc.courseName) === targetBare && isLabLikeCourse(tc.courseName) === targetLab)
+                    : [];
+                const bareTerm = bareAll.filter(tc => termCompatible(sem, c, tc));
+                if (bareTerm.length === 1) matched = bareTerm[0];
+                else if (bareTerm.length === 0 && bareAll.length === 1) matched = bareAll[0];
+            }
+            if (!matched && targetNorm.length >= 2) {
+                const targetLab = isLabLikeCourse(c.courseName);
                 const subAll = tronResult.courses.filter(
-                    tc => tc.normName && tc.normName.length >= 2 && (tc.normName.includes(targetNorm) || targetNorm.includes(tc.normName))
+                    tc => tc.normName && tc.normName.length >= 2
+                        && isLabLikeCourse(tc.courseName) === targetLab
+                        && (tc.normName.includes(targetNorm) || targetNorm.includes(tc.normName))
                 );
                 const subTerm = subAll.filter(tc => termCompatible(sem, c, tc));
                 if (subTerm.length === 1) matched = subTerm[0];
@@ -592,6 +637,15 @@ export function matchAttendanceToReport(report, tronResult) {
         courseName: tc.courseName,
         normName: tc.normName,
         termHint: tc.termHint,
+        fullAttendance: Boolean(tc.fullAttendance),
+        attendance: tc.total > 0 ? {
+            total: tc.total,
+            attended: tc.present,
+            missed: tc.absent,
+            late: tc.late,
+            leave: tc.leave,
+            earlyLeave: tc.earlyLeave,
+        } : null,
         homework: tc.homework || null,
         exams: tc.exams || null,
     }));

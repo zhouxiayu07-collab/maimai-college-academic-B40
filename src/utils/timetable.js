@@ -1,4 +1,4 @@
-import { calcConstant, getTierByMultiplier, detectCourseMeta } from './rating';
+import { calcConstant, getTierByMultiplier, detectCourseMeta, getCourseScoreValue, hasValidScore } from './rating.js';
 
 export const DAY_META = [
     { id: 'mon', weekday: 1, day: '周一', short: '一' },
@@ -18,17 +18,26 @@ export const TIER_COLORS = {
     BASIC: '#16a34a',
 };
 
-// 上理工最新标准作息表（40分钟一小节，两小课间 5 分钟，大课间 20 分钟；上午 1~5 节、下午 6~10 节、晚上 11~13 节）
-const SECTION_START = {
+// 上理工官方最新作息表（40分钟一小节，两小课间 5 分钟，大课间 20 分钟；上午 1~5 节 08:00 起、下午 6~10 节 13:00 起、晚上 11~13 节 18:00 起）
+export const SECTION_START = {
     1: '08:00', 2: '08:45', 3: '09:45', 4: '10:30', 5: '11:15',
-    6: '13:30', 7: '14:15', 8: '15:15', 9: '16:00', 10: '16:45',
+    6: '13:00', 7: '13:45', 8: '14:45', 9: '15:30', 10: '16:15',
     11: '18:00', 12: '18:45', 13: '19:30',
 };
-const SECTION_END = {
+export const SECTION_END = {
     1: '08:40', 2: '09:25', 3: '10:25', 4: '11:10', 5: '11:55',
-    6: '14:10', 7: '14:55', 8: '15:55', 9: '16:40', 10: '17:25',
+    6: '13:40', 7: '14:25', 8: '15:25', 9: '16:10', 10: '16:55',
     11: '18:40', 12: '19:25', 13: '20:10',
 };
+export const USST_SECTIONS = Array.from({ length: 13 }, (_, i) => {
+    const num = i + 1;
+    return {
+        num,
+        start: SECTION_START[num],
+        end: SECTION_END[num],
+        period: num <= 5 ? 'morning' : num <= 10 ? 'afternoon' : 'evening',
+    };
+});
 
 export function slotsToTimeRange(slotsStr, sectionTimes = null) {
     const getStart = (n) => (sectionTimes && sectionTimes[n]?.start) || SECTION_START[n] || '08:00';
@@ -467,21 +476,23 @@ export function getMaxWeeksForTerm(report) {
 }
 
 /**
- * 根据开学第 1 周周一计算今天处于第几教学周（1..20）
+ * 根据开学第 1 周周一计算今天处于第几教学周（常规 1..20，夏季短学期 1..6）
  */
-export function getCurrentTeachingWeek(termStartDate) {
-    const start = getEffectiveTermStart(termStartDate);
+export function getCurrentTeachingWeek(termStartDate, xqm = '') {
+    const maxW = String(xqm || '').trim() === '16' ? 6 : 20;
+    const start = getEffectiveTermStart(termStartDate, xqm);
     const todayMon = toMonday(new Date());
     const diffDays = Math.round((todayMon.getTime() - start.getTime()) / 86400000);
     const w = Math.floor(diffDays / 7) + 1;
-    return Math.max(1, Math.min(20, w));
+    return Math.max(1, Math.min(maxW, w));
 }
 
 /**
  * 反推：若将 weekNum 设为「本周」，则第 1 周周一应是哪一天
  */
-export function calcTermStartForWeek(weekNum) {
-    const w = Math.max(1, Math.min(20, Number(weekNum) || 1));
+export function calcTermStartForWeek(weekNum, maxWeeks = 20) {
+    const cap = Math.max(1, Number(maxWeeks) || 20);
+    const w = Math.max(1, Math.min(cap, Number(weekNum) || 1));
     const todayMon = toMonday(new Date());
     todayMon.setDate(todayMon.getDate() - (w - 1) * 7);
     return formatYmd(todayMon);
@@ -515,7 +526,7 @@ export function computeBossLifeProfile(level, tron, gradeRec) {
         const exPending = tron.exams ? Math.max(0, Number(tron.exams.total || 0) - Number(tron.exams.submitted || 0)) : 0;
         const attMissed = tron.attendance
             ? Math.max(0, Number(tron.attendance.missed ?? ((tron.attendance.total || 0) - (tron.attendance.attended || 0))))
-            : 0;
+            : Math.max(0, Number(tron.absent || 0));
 
         if (hwMissed > 0) {
             const dmg = hwMissed * 15;
@@ -556,21 +567,19 @@ export function computeBossLifeProfile(level, tron, gradeRec) {
     let bossResult = 'pending'; // 'pending' | 'clear' | 'failed'
     let gradeText = '';
 
-    if (gradeRec) {
-        const rawPct = gradeRec.percentScore !== '' && gradeRec.percentScore != null
-            ? Number(gradeRec.percentScore)
-            : Number(gradeRec.score);
+    if (gradeRec && hasValidScore(gradeRec)) {
+        const scoreVal = getCourseScoreValue(gradeRec);
         const gpa = Number(gradeRec.gpa || 0);
         gradeText = String(gradeRec.score || gradeRec.percentScore || '').trim();
-        if (Number.isFinite(rawPct) || gpa > 0) {
+        if (scoreVal > 0 || gpa > 0 || gradeText === '0' || gradeText === '不及格') {
             settled = true;
-            const passed = gpa > 0 || (Number.isFinite(rawPct) && rawPct >= 60);
+            const passed = gpa > 0 || scoreVal >= 60;
             if (!passed) {
                 initialLife = 0;
                 bossResult = 'failed';
-                logs.push({ tone: 'bad', text: `💥 教务已出分 ${gradeText || rawPct}（未及格）· LIFE 归零` });
+                logs.push({ tone: 'bad', text: `💥 教务已出分 ${gradeText || scoreVal}（未及格）· LIFE 归零` });
             } else {
-                const effScore = Number.isFinite(rawPct) ? rawPct : 80;
+                const effScore = Math.max(0, Math.min(100, scoreVal || 80));
                 const examDmg = Math.max(0, Math.round(100 - effScore));
                 initialLife = Math.max(1, entryLife - examDmg);
                 bossResult = 'clear';
@@ -591,9 +600,9 @@ export function computeBossLifeProfile(level, tron, gradeRec) {
 }
 
 /**
- * 将 ISO/YYYY-MM-DD 日期字符串换算为教学周次（1..20）、星期（1..7）与 MM/DD 标签
+ * 将 ISO/YYYY-MM-DD 日期字符串换算为教学周次（常规 1..20，短学期 1..6）、星期（1..7）与 MM/DD 标签
  */
-export function dateToTeachingWeek(isoStr, termStartDate) {
+export function dateToTeachingWeek(isoStr, termStartDate, xqm = '') {
     if (!isoStr) return null;
     let d;
     if (/^\d{4}-\d{2}-\d{2}$/.test(String(isoStr).trim())) {
@@ -604,7 +613,7 @@ export function dateToTeachingWeek(isoStr, termStartDate) {
         if (!Number.isFinite(ms)) return null;
         d = new Date(ms);
     }
-    const start = getEffectiveTermStart(termStartDate);
+    const start = getEffectiveTermStart(termStartDate, xqm);
     const localDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
     const diffDays = Math.floor((localDay.getTime() - start.getTime()) / 86400000);
     const week = Math.floor(diffDays / 7) + 1;
@@ -618,10 +627,11 @@ export function dateToTeachingWeek(isoStr, termStartDate) {
 }
 
 /**
- * 获取指定教学周的 7 天日期标签（MM/DD）及起止区间（所有课表均在 20 周内结束）
+ * 获取指定教学周的 7 天日期标签（MM/DD）及起止区间（常规 20 周 / 短学期 6 周内结束）
  */
 export function getWeekDateInfo(termStartDate, weekNum, xqm = '') {
-    const w = Math.max(1, Math.min(20, Number(weekNum) || 1));
+    const maxW = String(xqm || '').trim() === '16' ? 6 : 20;
+    const w = Math.max(1, Math.min(maxW, Number(weekNum) || 1));
     const start = getEffectiveTermStart(termStartDate, xqm);
     const mon = new Date(start.getFullYear(), start.getMonth(), start.getDate() + (w - 1) * 7);
     const dayLabels = [];
@@ -667,14 +677,14 @@ export function computeDayTrackLayout(courses, dayIndex, weekRelation = 'current
     const minS = parsed.length ? Math.min(...parsed.map(p => p.s)) : 8 * 60;
     const maxE = parsed.length ? Math.max(...parsed.map(p => p.e)) : 17 * 60;
 
-    // 首尾留白：默认 07:00 起（早八 08:00 不会贴死左端），末尾至少留出 45~60 分钟余量
+    // 首尾留白：默认 07:00 起（早八 08:00 不会贴死左端），末尾至少留出 45~60 分钟余量，确保任何时段都不贴 0% 或 100%
     const startMin = minS < 8 * 60
-        ? Math.max(6 * 60, Math.floor((minS - 45) / 60) * 60)
+        ? Math.max(5 * 60, Math.floor((minS - 45) / 60) * 60)
         : 7 * 60;
     const hasEvening = maxE > 17 * 60 + 30;
     const endMin = hasEvening
-        ? Math.max(22 * 60, Math.ceil((maxE + 45) / 60) * 60)
-        : Math.max(19 * 60, Math.ceil((maxE + 45) / 60) * 60);
+        ? Math.max(22 * 60, Math.min(24 * 60, Math.ceil((maxE + 45) / 60) * 60))
+        : Math.max(19 * 60, Math.min(24 * 60, Math.ceil((maxE + 45) / 60) * 60));
     const span = Math.max(60, endMin - startMin);
     const toPct = (m) => Math.max(0, Math.min(100, ((m - startMin) / span) * 100));
 
@@ -691,38 +701,44 @@ export function computeDayTrackLayout(courses, dayIndex, weekRelation = 'current
         });
     }
 
-    // 计算每个节点的真实时间位置，并做轻量防重叠（保证 390px 手机端 36px 方块不互相遮挡）
+    // 计算每个节点的真实时间位置，并按时间序做防重叠（保证未排序输入与 390px 手机端 36px 方块均不互相遮挡）
     const n = parsed.length;
     const minEdge = 7;
     const maxEdge = 93;
     const minGap = n > 1 ? Math.min(13, (maxEdge - minEdge) / (n - 1)) : 0;
 
-    const rawPositions = parsed.map(p => Math.max(minEdge, Math.min(maxEdge, toPct(p.mid))));
-    const adjusted = [...rawPositions];
+    const order = parsed.map((_, idx) => idx).sort((a, b) => (parsed[a].mid - parsed[b].mid) || (parsed[a].s - parsed[b].s) || (a - b));
+    const sortedAdj = order.map(idx => Math.max(minEdge, Math.min(maxEdge, toPct(parsed[idx].mid))));
     for (let i = 1; i < n; i++) {
-        if (adjusted[i] - adjusted[i - 1] < minGap) {
-            adjusted[i] = adjusted[i - 1] + minGap;
+        if (sortedAdj[i] - sortedAdj[i - 1] < minGap) {
+            sortedAdj[i] = sortedAdj[i - 1] + minGap;
         }
     }
-    if (n > 0 && adjusted[n - 1] > maxEdge) {
-        const overflow = adjusted[n - 1] - maxEdge;
-        for (let i = 0; i < n; i++) adjusted[i] -= overflow;
+    if (n > 0 && sortedAdj[n - 1] > maxEdge) {
+        const overflow = sortedAdj[n - 1] - maxEdge;
+        for (let i = 0; i < n; i++) sortedAdj[i] -= overflow;
         for (let i = n - 2; i >= 0; i--) {
-            if (adjusted[i + 1] - adjusted[i] < minGap) {
-                adjusted[i] = adjusted[i + 1] - minGap;
+            if (sortedAdj[i + 1] - sortedAdj[i] < minGap) {
+                sortedAdj[i] = sortedAdj[i + 1] - minGap;
             }
         }
-        if (adjusted[0] < minEdge) {
+        if (sortedAdj[0] < minEdge) {
             for (let i = 0; i < n; i++) {
-                adjusted[i] = n > 1
+                sortedAdj[i] = n > 1
                     ? minEdge + ((maxEdge - minEdge) * i) / (n - 1)
                     : 50;
             }
         }
     }
+    const adjusted = new Array(n);
+    for (let i = 0; i < n; i++) {
+        adjusted[order[i]] = sortedAdj[i];
+    }
 
-    // 为每门课分配高审美设计纯色，并确保相邻时段自动切换颜色不粘连
+    // 为每门课分配高审美设计纯色，确保相邻时段自动切换颜色不粘连，同时标记重叠通道
     let prevColor = '';
+    let prevEndMin = -1;
+    let prevLane = 0;
     const paletteCounters = { boss: 0, quiz: 0, hw: 0, clear: 0, normal: 0 };
     const nodes = parsed.map((p, i) => {
         const c = p.course;
@@ -744,16 +760,26 @@ export function computeDayTrackLayout(courses, dayIndex, weekRelation = 'current
         }
         prevColor = segColor;
 
+        const overlapsPrev = i > 0 && p.s < prevEndMin;
+        const lane = overlapsPrev ? (prevLane === 0 ? 1 : 0) : 0;
+        prevEndMin = Math.max(prevEndMin, p.e);
+        prevLane = lane;
+
+        const startPct = Math.max(2, Math.min(95.5, toPct(p.s)));
+        const endPct = Math.min(98, Math.max(startPct + 1.8, toPct(p.e)));
+
         return {
             startMin: p.s,
             endMin: p.e,
             startLabel: formatMinLabel(p.s),
             endLabel: formatMinLabel(p.e),
-            startPct: toPct(p.s),
-            endPct: Math.max(toPct(p.s) + 1.8, toPct(p.e)),
+            startPct,
+            endPct,
             timePct: toPct(p.mid),
             nodePct: Math.max(minEdge, Math.min(maxEdge, adjusted[i])),
             segColor,
+            overlapsPrev,
+            lane,
         };
     });
 
@@ -788,10 +814,58 @@ function normalizeName(name) {
         .toLowerCase()
         .replace(/（/g, '(')
         .replace(/）/g, ')')
+        .replace(/【/g, '[')
+        .replace(/】/g, ']')
+        .replace(/Ⅰ/g, '1')
+        .replace(/Ⅱ/g, '2')
+        .replace(/Ⅲ/g, '3')
+        .replace(/Ⅳ/g, '4')
+        .replace(/\[[^\]]*\]/g, '')
         .replace(/\s+/g, '')
-        .replace(/\((\d+)组\)/g, '')
+        .replace(/\((?:\d+组|双语|全英文|重修|实验班|卓越班|荣誉班|单班|合班)\)/g, '')
         .replace(/[_\-—·]/g, '')
         .trim();
+}
+
+function stripParens(name) {
+    return normalizeName(name).replace(/\([^)]*\)/g, '').trim();
+}
+
+function isLabLike(name) {
+    return /(实验|实训|实习|课程设计|综合设计|上机)/.test(String(name || ''));
+}
+
+function scoreTermHintMatch(termHint, targetXnm, targetXqm) {
+    const hint = String(termHint || '').replace(/\s+/g, '');
+    if (!hint) return 0;
+    const xnm = String(targetXnm || '').trim();
+    const xqm = String(targetXqm || '').trim();
+    if (!xnm) return 0;
+
+    let score = 0;
+    const rangeMatch = hint.match(/(\d{4})[-~至/](\d{4})/);
+    if (rangeMatch) {
+        if (rangeMatch[1] === xnm) {
+            score += 6;
+        } else {
+            return -8; // 明确属于不同学年（避免 2024-2025 误命中 xnm=2025）
+        }
+    } else if (/\d{4}/.test(hint)) {
+        const years = hint.match(/\d{4}/g) || [];
+        if (years.includes(xnm)) score += 4;
+        else return -8;
+    }
+
+    const expectedSemNum = xqm === '3' ? '1' : xqm === '12' ? '2' : xqm === '16' ? '3' : '';
+    if (expectedSemNum) {
+        const semMatch = hint.match(/第([123])学期/) || hint.match(/\d{4}[-~]\d{4}[-_]?([123])/);
+        if (semMatch) {
+            score += semMatch[1] === expectedSemNum ? 5 : -8;
+        } else if ((expectedSemNum === '1' && /秋/.test(hint)) || (expectedSemNum === '2' && /春/.test(hint)) || (expectedSemNum === '3' && /夏|短/.test(hint))) {
+            score += 3;
+        }
+    }
+    return score;
 }
 
 // 若用户缓存的是旧版成绩（尚未含 timetable 字段），提供含单双周/半学期差异的示例课表
@@ -827,12 +901,12 @@ export function getWeekSummaryList(report, timetableState) {
     const customCourses = Array.isArray(timetableState?.customCourses) ? timetableState.customCourses : [];
     const semXqm = String(report?.timetable?.xqm || report?.exams?.xqm || '').trim();
     const maxWeeks = getMaxWeeksForTerm(report);
-    const currentWeek = Math.min(maxWeeks, getCurrentTeachingWeek(timetableState?.termStartDate));
+    const currentWeek = Math.min(maxWeeks, getCurrentTeachingWeek(timetableState?.termStartDate, semXqm));
 
     const examCountByWeek = {};
     for (const ex of examItems) {
         if (deletedSet.has(ex.id)) continue;
-        const info = dateToTeachingWeek(ex.dateStr, timetableState?.termStartDate);
+        const info = dateToTeachingWeek(ex.dateStr, timetableState?.termStartDate, semXqm);
         if (info && info.week >= 1 && info.week <= maxWeeks) {
             examCountByWeek[info.week] = (examCountByWeek[info.week] || 0) + 1;
         }
@@ -862,9 +936,14 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
     const isRealTimetable = Array.isArray(rawKb) && rawKb.length > 0;
     const baseItems = isRealTimetable ? rawKb : SAMPLE_TIMETABLE_ITEMS;
 
-    const currentWeek = getCurrentTeachingWeek(timetableState?.termStartDate);
+    const semXnm = String(report?.timetable?.xnm || report?.exams?.xnm || '').trim();
+    const semXqm = String(report?.timetable?.xqm || report?.exams?.xqm || '').trim();
+    const maxWeeks = getMaxWeeksForTerm(report);
+    const currentWeek = Math.min(maxWeeks, getCurrentTeachingWeek(timetableState?.termStartDate, semXqm));
     const rawSel = timetableState?.selectedWeek;
-    const effectiveWeek = (rawSel == null || Number(rawSel) < 0) ? currentWeek : Number(rawSel);
+    const effectiveWeek = (rawSel == null || Number(rawSel) < 0)
+        ? currentWeek
+        : Math.min(maxWeeks, Number(rawSel));
     const weekRelation = effectiveWeek === 0
         ? 'current'
         : effectiveWeek < currentWeek
@@ -872,7 +951,7 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
             : effectiveWeek > currentWeek
                 ? 'future'
                 : 'current';
-    const weekDateInfo = effectiveWeek > 0 ? getWeekDateInfo(timetableState?.termStartDate, effectiveWeek) : null;
+    const weekDateInfo = effectiveWeek > 0 ? getWeekDateInfo(timetableState?.termStartDate, effectiveWeek, semXqm) : null;
     const rawExams = Array.isArray(report?.exams?.items) ? report.exams.items : [];
 
     const deletedSet = new Set(timetableState?.deletedIds || []);
@@ -880,12 +959,41 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
     const customCourses = Array.isArray(timetableState?.customCourses) ? timetableState.customCourses : [];
     const tronCourses = Array.isArray(report?.attendance?.tronCourses) ? report.attendance.tronCourses : [];
 
-    const matchTron = (courseName) => {
+    const matchTron = (courseName, targetXnm = semXnm, targetXqm = semXqm) => {
         const norm = normalizeName(courseName);
         if (!norm || !tronCourses.length) return null;
-        return tronCourses.find(t => t.normName === norm)
-            || (norm.length >= 2 ? tronCourses.find(t => t.normName && (t.normName.includes(norm) || norm.includes(t.normName))) : null)
-            || null;
+        const bare = stripParens(courseName);
+        const labFlag = isLabLike(courseName);
+
+        const rankCandidate = (t) => {
+            const tNorm = normalizeName(t.courseName || t.normName);
+            const tBare = stripParens(t.courseName || t.normName);
+            const tLab = isLabLike(t.courseName || t.normName);
+            let nameScore = 0;
+            if (tNorm === norm) {
+                nameScore = 100;
+            } else if (bare.length >= 2 && tBare === bare && tLab === labFlag) {
+                nameScore = 80;
+            } else if (norm.length >= 2 && tNorm.length >= 2 && tLab === labFlag && (tNorm.includes(norm) || norm.includes(tNorm))) {
+                const lenRatio = Math.min(norm.length, tNorm.length) / Math.max(norm.length, tNorm.length);
+                nameScore = 40 + Math.round(lenRatio * 20);
+            } else {
+                return null;
+            }
+            const termScore = scoreTermHintMatch(t.termHint, targetXnm, targetXqm);
+            const hasActivity = ((t.homework?.total || 0) > 0 || (t.exams?.total || 0) > 0 || (t.attendance?.total || 0) > 0) ? 2 : 0;
+            return {
+                course: t,
+                score: nameScore + termScore * 5 + hasActivity,
+                termScore,
+                id: Number(t.courseId || 0),
+            };
+        };
+
+        const ranked = tronCourses.map(rankCandidate).filter(Boolean);
+        if (!ranked.length) return null;
+        ranked.sort((a, b) => (b.score - a.score) || (b.termScore - a.termScore) || (b.id - a.id));
+        return ranked[0].course;
     };
 
     // 仅在教务考试所属学期（避免误匹配往年同名课程）中查找已出分成绩，用于考后自动结算血量
@@ -932,18 +1040,20 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
                 const color = TIER_COLORS[tier] || '#7c3aed';
                 const time = slotsToTimeRange(it.slots, report?.timetable?.sectionTimes || null);
 
-                // 一网畅学作业/测验课题曲判定（支持按作业布置日期与截止日期精准映射到对应教学周）
-                const tron = matchTron(it.courseName);
+                // 一网畅学作业/测验课题曲判定（支持按布置/截止日期精准映射到对应教学周）
+                const tron = matchTron(it.courseName, semXnm, semXqm);
                 let challengeType = 'none';
                 let challengeText = '☕ 本周无作业无测验 · 顺风巡航';
                 if (tron) {
                     const pendingExams = tron.exams ? Math.max(0, (tron.exams.total || 0) - (tron.exams.submitted || 0)) : 0;
                     const hwItems = Array.isArray(tron.homework?.items) ? tron.homework.items : [];
+                    const quizItems = Array.isArray(tron.exams?.items) ? tron.exams.items : [];
                     let weekMatchedHw = [];
+                    let weekMatchedQuiz = [];
                     if (hwItems.length > 0 && effectiveWeek > 0) {
                         weekMatchedHw = hwItems.map(h => {
-                            const sInfo = dateToTeachingWeek(h.startAt, timetableState?.termStartDate);
-                            const eInfo = dateToTeachingWeek(h.endAt, timetableState?.termStartDate);
+                            const sInfo = dateToTeachingWeek(h.startAt, timetableState?.termStartDate, semXqm);
+                            const eInfo = dateToTeachingWeek(h.endAt, timetableState?.termStartDate, semXqm);
                             const startW = sInfo?.week ?? eInfo?.week ?? null;
                             const endW = eInfo?.week ?? sInfo?.week ?? null;
                             return { ...h, sInfo, eInfo, startW, endW };
@@ -954,8 +1064,30 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
                             return effectiveWeek >= lo && effectiveWeek <= hi;
                         });
                     }
+                    if (quizItems.length > 0 && effectiveWeek > 0) {
+                        weekMatchedQuiz = quizItems.map(q => {
+                            const sInfo = dateToTeachingWeek(q.startAt, timetableState?.termStartDate, semXqm);
+                            const eInfo = dateToTeachingWeek(q.endAt, timetableState?.termStartDate, semXqm);
+                            const startW = sInfo?.week ?? eInfo?.week ?? null;
+                            const endW = eInfo?.week ?? sInfo?.week ?? null;
+                            return { ...q, sInfo, eInfo, startW, endW };
+                        }).filter(q => {
+                            if (q.startW == null && q.endW == null) return false;
+                            const lo = Math.min(q.startW ?? q.endW, q.endW ?? q.startW);
+                            const hi = Math.max(q.startW ?? q.endW, q.endW ?? q.startW);
+                            return effectiveWeek >= lo && effectiveWeek <= hi;
+                        });
+                    }
 
-                    if (weekMatchedHw.length > 0) {
+                    if (weekMatchedQuiz.length > 0) {
+                        const pendingQ = weekMatchedQuiz.filter(q => !q.submitted);
+                        const pick = pendingQ[0] || weekMatchedQuiz[0];
+                        const dueMd = pick.eInfo?.md ? `(${pick.eInfo.md})` : '';
+                        challengeType = 'quiz';
+                        challengeText = pendingQ.length > 0
+                            ? `🧪 第${pick.endW ?? pick.startW}周${dueMd} · ${pick.title}${pendingQ.length > 1 ? ` 等${pendingQ.length}场待完成` : '（待完成）'}`
+                            : `🧪 第${pick.endW ?? pick.startW}周${dueMd} · ${pick.title}（已完成）`;
+                    } else if (weekMatchedHw.length > 0) {
                         const pendingList = weekMatchedHw.filter(h => !h.submitted);
                         const pick = pendingList[0] || weekMatchedHw[0];
                         const rangeTag = (pick.startW != null && pick.endW != null && pick.startW !== pick.endW)
@@ -968,7 +1100,7 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
                         } else {
                             challengeText = `📝 ${rangeTag}${dueMd} · ${pick.title}（已交 SYNC）`;
                         }
-                    } else if (pendingExams > 0) {
+                    } else if (quizItems.length === 0 && pendingExams > 0) {
                         challengeType = 'quiz';
                         challengeText = `🧪 一网畅学测验课题曲：${pendingExams} 场待完成`;
                     } else if (hwItems.length === 0) {
@@ -984,7 +1116,7 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
                             challengeType = 'quiz';
                             challengeText = `🧪 一网畅学测验已完成（${tron.exams.submitted}/${tron.exams.total}）`;
                         }
-                    } else if (tron.exams?.total > 0) {
+                    } else if (quizItems.length === 0 && tron.exams?.total > 0) {
                         challengeType = 'quiz';
                         challengeText = `🧪 一网畅学测验已完成（${tron.exams.submitted}/${tron.exams.total}）`;
                     }
@@ -1027,7 +1159,7 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
         const dayExams = rawExams
             .filter(ex => {
                 if (deletedSet.has(ex.id)) return false;
-                const info = dateToTeachingWeek(ex.dateStr, timetableState?.termStartDate);
+                const info = dateToTeachingWeek(ex.dateStr, timetableState?.termStartDate, semXqm);
                 if (!info || info.weekday !== dm.weekday) return false;
                 return effectiveWeek === 0 || info.week === effectiveWeek;
             })
@@ -1036,11 +1168,12 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
                     courseName: ex.courseName,
                     credit: ex.credit || 3.5,
                     examMethod: '考试',
+                    isExam: true,
                 };
                 const { constant, diffMul, meta } = calcConstant(cObj);
                 const tier = getTierByMultiplier(diffMul);
                 const color = TIER_COLORS[tier] || '#9333ea';
-                const tron = matchTron(ex.courseName);
+                const tron = matchTron(ex.courseName, examXnm || semXnm, examXqm || semXqm);
                 const gradeRec = matchExamGrade(ex);
                 const lifeProfile = computeBossLifeProfile(constant, tron, gradeRec);
                 const roomText = ex.seat ? `${ex.room} · 座位 ${ex.seat}` : ex.room;
@@ -1087,12 +1220,21 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
                     : detectCourseMeta({ courseName: c.name });
                 const isCustomBoss = c.challengeType === 'boss';
                 const bossMaxLife = isCustomBoss ? getBossLifeByLevel(c.level) : 0;
+                const customBossProfile = isCustomBoss ? {
+                    bossMaxLife,
+                    bossEntryLife: bossMaxLife,
+                    bossInitialLife: bossMaxLife,
+                    bossSettled: false,
+                    bossResult: 'pending',
+                    bossGradeText: '',
+                    bossLifeLogs: [{ tone: 'neutral', text: '🔥 自定义期末魔王曲 · 满血入场' }],
+                } : { bossMaxLife: 0 };
                 return {
                     ...c,
                     meta,
                     courseForJacket: { courseName: c.name, meta },
                     isBoss: isCustomBoss,
-                    bossMaxLife,
+                    ...customBossProfile,
                     reward: pickRewardForCourse(
                         c.name,
                         c.id,
@@ -1199,17 +1341,314 @@ export function buildWeeklyAreas(report, timetableState, storySeed = 0) {
 
     const weekPhase = getWeekPhaseInfo(effectiveWeek);
     const isBossWeek = areas.some(d => d.courses.some(c => c.isBoss));
+    const examSummary = computeExamWeekSummary(areas, rawExams.filter(ex => !deletedSet.has(ex.id)), timetableState?.termStartDate, semXqm, maxWeeks);
+    const weeklyStats = computeWeeklyStats(areas);
 
     return {
         areas,
         isRealTimetable,
         currentWeek,
         effectiveWeek,
+        maxWeeks,
         weekRelation,
         isBossWeek,
         examTotalCount: rawExams.length,
+        examSummary,
+        weeklyStats,
         weekRangeText: weekDateInfo?.rangeText || '全学期汇总',
         weekPhaseLabel: weekPhase.label,
+    };
+}
+
+/**
+ * 格式化距离目标时刻的倒计时标签（用于期末周紧急倒计时）
+ */
+function formatCountdownText(minutesUntil) {
+    if (minutesUntil <= 0) return '进行中';
+    if (minutesUntil < 60) return `${Math.ceil(minutesUntil)}分钟后`;
+    const hours = Math.floor(minutesUntil / 60);
+    const mins = Math.round(minutesUntil % 60);
+    if (hours < 24) return mins > 0 ? `${hours}小时${mins}分后` : `${hours}小时后`;
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return remHours > 0 ? `${days}天${remHours}小时后` : `${days}天后`;
+}
+
+/**
+ * 汇总当前周与全学期的期末考试核心指标（场次、均定数、已完走、下一场紧急倒计时、考试周列表）
+ */
+export function computeExamWeekSummary(areas, allExams = [], termStartDate = '', xqm = '', maxWeeks = 20) {
+    const nowTs = Date.now();
+    const weekExams = [];
+    (areas || []).forEach((day, dayIdx) => {
+        (day.courses || []).forEach((c, courseIdx) => {
+            if (c.isBoss || c.isExam) {
+                weekExams.push({ ...c, dayIdx, weekday: day.weekday, courseIdx });
+            }
+        });
+    });
+
+    const weekExamCount = weekExams.length;
+    const clearedExamCount = weekExams.filter(e => e.status === 'clear').length;
+    const avgExamLevel = weekExamCount
+        ? Math.round((weekExams.reduce((s, e) => s + (Number(e.level) || 12), 0) / weekExamCount) * 10) / 10
+        : 0;
+
+    // 收集全学期所有包含考试的教学周
+    const bossWeekSet = new Set();
+    for (const ex of (allExams || [])) {
+        const info = dateToTeachingWeek(ex.dateStr, termStartDate, xqm);
+        if (info && info.week >= 1 && info.week <= maxWeeks) {
+            bossWeekSet.add(info.week);
+        }
+    }
+    const bossWeeks = [...bossWeekSet].sort((a, b) => a - b);
+
+    // 找出本周期内（或全学期内）最近的一场进行中/未开始考试
+    let nextExam = null;
+    for (const ex of weekExams) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ex.weeks || ''))) continue;
+        const [ey, em, ed] = String(ex.weeks).split('-').map(Number);
+        const [sStr, eStr] = String(ex.time || '08:30-10:30').split('-');
+        const sMin = parseMin(sStr);
+        const eMin = parseMin(eStr || sStr);
+        const startTs = new Date(ey, em - 1, ed, Math.floor(sMin / 60), sMin % 60, 0, 0).getTime();
+        const endTs = new Date(ey, em - 1, ed, Math.floor(eMin / 60), eMin % 60, 0, 0).getTime();
+        if (nowTs >= endTs) continue;
+        const status = nowTs >= startTs ? 'ongoing' : 'upcoming';
+        const minutesUntil = status === 'ongoing' ? 0 : Math.max(1, (startTs - nowTs) / 60000);
+        if (!nextExam || minutesUntil < nextExam.minutesUntil) {
+            nextExam = {
+                id: ex.id,
+                name: ex.name,
+                dayIdx: ex.dayIdx,
+                weekday: ex.weekday,
+                courseIdx: ex.courseIdx,
+                dateStr: ex.weeks,
+                time: ex.time,
+                room: ex.room,
+                level: ex.level,
+                status,
+                minutesUntil: Math.round(minutesUntil),
+                countdownText: formatCountdownText(minutesUntil),
+            };
+        }
+    }
+
+    return {
+        weekExamCount,
+        totalExamCount: Array.isArray(allExams) ? allExams.length : weekExamCount,
+        clearedExamCount,
+        avgExamLevel,
+        nextExam,
+        bossWeeks,
+    };
+}
+
+/**
+ * 汇总本周跑图统计（用于周表/总览顶部信息栏）
+ */
+export function computeWeeklyStats(areas) {
+    const days = Array.isArray(areas) ? areas : [];
+    let totalCourses = 0;
+    let clearedCourses = 0;
+    let activeDays = 0;
+    let early8Days = 0;
+    let challengeCount = 0;
+    let examCount = 0;
+    let levelSum = 0;
+    let maxLevelCourse = null;
+
+    for (const d of days) {
+        const list = d.courses || [];
+        if (list.length > 0) activeDays++;
+        if (d.profile?.hasEarly8) early8Days++;
+        for (const c of list) {
+            totalCourses++;
+            if (c.status === 'clear') clearedCourses++;
+            if (c.challengeType === 'quiz' || c.challengeType === 'hw') challengeCount++;
+            if (c.isBoss || c.isExam) examCount++;
+            const lv = Number(c.level) || 10;
+            levelSum += lv;
+            if (!maxLevelCourse || lv > (Number(maxLevelCourse.level) || 0)) {
+                maxLevelCourse = { id: c.id, name: c.name, level: c.level, day: d.day, tier: c.tier };
+            }
+        }
+    }
+
+    return {
+        totalCourses,
+        clearedCourses,
+        activeDays,
+        restDays: Math.max(0, 7 - activeDays),
+        avgLevel: totalCourses ? Math.round((levelSum / totalCourses) * 10) / 10 : 0,
+        maxLevelCourse,
+        early8Days,
+        challengeCount,
+        examCount,
+        completionPct: totalCourses ? Math.round((clearedCourses / totalCourses) * 100) : 0,
+    };
+}
+
+/**
+ * 智能「回本周」定位：找到今天正在进行中或即将开始的第一节课/考试
+ */
+export function findActiveOrNextTarget(areas, nowMinOverride = null, todayIdxOverride = null) {
+    const live = getLiveTimeInfo();
+    const todayIdx = todayIdxOverride != null ? todayIdxOverride : live.dayIdx;
+    const nowMin = nowMinOverride != null ? nowMinOverride : live.nowMin;
+    const day = Array.isArray(areas) ? areas[todayIdx] : null;
+    const list = day?.courses || [];
+
+    if (!list.length) {
+        return { dayIdx: todayIdx, courseIdx: 0, courseId: null, course: null, reason: 'empty' };
+    }
+
+    // 1) 正在进行中的课程
+    for (let i = 0; i < list.length; i++) {
+        const [sStr, eStr] = String(list[i].time || '08:00-09:25').split('-');
+        const s = parseMin(sStr);
+        const e = parseMin(eStr || sStr);
+        if (nowMin >= s && nowMin < e) {
+            return { dayIdx: todayIdx, courseIdx: i, courseId: list[i].id, course: list[i], reason: 'ongoing' };
+        }
+    }
+
+    // 2) 今天接下来最近一节课
+    for (let i = 0; i < list.length; i++) {
+        const [sStr] = String(list[i].time || '08:00-09:25').split('-');
+        if (parseMin(sStr) > nowMin) {
+            return { dayIdx: todayIdx, courseIdx: i, courseId: list[i].id, course: list[i], reason: 'upcoming' };
+        }
+    }
+
+    // 3) 今天已全部下课，聚焦最后一节
+    const lastIdx = list.length - 1;
+    return { dayIdx: todayIdx, courseIdx: lastIdx, courseId: list[lastIdx].id, course: list[lastIdx], reason: 'finished' };
+}
+
+/**
+ * 将课程/考试的时间或节次字符串映射到上理 1~13 节区间
+ */
+function resolveSectionRange(course, sectionTimes = null) {
+    const slotStr = String(course?.slot || '').trim();
+    const rangeMatch = slotStr.match(/(\d+)\s*[-~至]\s*(\d+)/);
+    if (rangeMatch) {
+        const s = Math.max(1, Math.min(13, Number(rangeMatch[1])));
+        const e = Math.max(s, Math.min(13, Number(rangeMatch[2])));
+        return { startSection: s, endSection: e };
+    }
+    const singleMatch = slotStr.match(/^(\d+)$/);
+    if (singleMatch) {
+        const n = Math.max(1, Math.min(13, Number(singleMatch[1])));
+        return { startSection: n, endSection: n };
+    }
+    // 考试或自定义时钟课程：按真实时间映射到最近的上理节次范围
+    const [sStr, eStr] = String(course?.time || '08:00-09:25').split('-');
+    const sMin = parseMin(sStr);
+    const eMin = Math.max(sMin + 30, parseMin(eStr || sStr));
+    let startSection = 1;
+    let endSection = 2;
+    let bestStartDiff = Infinity;
+    let bestEndDiff = Infinity;
+    for (let n = 1; n <= 13; n++) {
+        const secS = parseMin((sectionTimes && sectionTimes[n]?.start) || SECTION_START[n]);
+        const secE = parseMin((sectionTimes && sectionTimes[n]?.end) || SECTION_END[n]);
+        const dS = Math.abs(secS - sMin);
+        const dE = Math.abs(secE - eMin);
+        if (dS < bestStartDiff) { bestStartDiff = dS; startSection = n; }
+        if (dE < bestEndDiff) { bestEndDiff = dE; endSection = n; }
+    }
+    if (endSection < startSection) endSection = startSection;
+    return { startSection, endSection };
+}
+
+/**
+ * 构建「周表」7 日 × 10/13 节网格数据结构（供 @ux-owner 渲染周课表网格，支持点击任意格子跳转跑图）
+ */
+export function buildWeeklyGridData(areas, sectionTimes = null) {
+    const sections = USST_SECTIONS.map(sec => ({
+        ...sec,
+        start: (sectionTimes && sectionTimes[sec.num]?.start) || sec.start,
+        end: (sectionTimes && sectionTimes[sec.num]?.end) || sec.end,
+    }));
+
+    let hasEvening = false;
+    const days = (areas || []).map((day, dayIdx) => {
+        const rawCells = (day.courses || []).map((course, courseIdx) => {
+            const { startSection, endSection } = resolveSectionRange(course, sectionTimes);
+            if (endSection >= 11) hasEvening = true;
+            return {
+                id: course.id,
+                course,
+                courseIdx,
+                dayIdx,
+                startSection,
+                endSection,
+                rowSpan: Math.max(1, endSection - startSection + 1),
+                isBoss: Boolean(course.isBoss),
+                isExam: Boolean(course.isExam),
+                tier: course.tier,
+                color: course.color,
+                level: course.level,
+                status: course.status,
+                challengeType: course.challengeType,
+                lane: 0,
+                laneCount: 1,
+            };
+        });
+
+        // 为同一天内时间段重叠的课程自动分配并列通道（lane / laneCount）
+        const clusters = [];
+        for (const cell of rawCells) {
+            let placed = false;
+            for (const cluster of clusters) {
+                if (cluster.some(other => !(cell.endSection < other.startSection || cell.startSection > other.endSection))) {
+                    cluster.push(cell);
+                    placed = true;
+                    break;
+                }
+            }
+            if (!placed) clusters.push([cell]);
+        }
+        for (const cluster of clusters) {
+            if (cluster.length <= 1) continue;
+            cluster.sort((a, b) => (a.startSection - b.startSection) || (b.rowSpan - a.rowSpan));
+            const laneEnds = [];
+            for (const cell of cluster) {
+                let assigned = laneEnds.findIndex(endSec => endSec < cell.startSection);
+                if (assigned === -1) {
+                    assigned = laneEnds.length;
+                    laneEnds.push(cell.endSection);
+                } else {
+                    laneEnds[assigned] = cell.endSection;
+                }
+                cell.lane = assigned;
+            }
+            const totalLanes = Math.max(1, laneEnds.length);
+            for (const cell of cluster) cell.laneCount = totalLanes;
+        }
+
+        return {
+            dayIdx,
+            id: day.id,
+            weekday: day.weekday,
+            day: day.day,
+            short: day.short,
+            dateLabel: day.dateLabel,
+            isToday: Boolean(day.isToday),
+            courseCount: rawCells.length,
+            examCount: rawCells.filter(c => c.isBoss || c.isExam).length,
+            cells: rawCells,
+        };
+    });
+
+    const visibleSections = hasEvening ? sections : sections.slice(0, 10);
+    return {
+        sections: visibleSections,
+        allSections: sections,
+        hasEvening,
+        days,
     };
 }
 

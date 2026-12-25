@@ -2,9 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 禁止安卓 WebView 整页橡皮筋回弹拖动导致背景与顶栏晃动 */
+/* 统一街机平面色板与动效令牌 */
+:root {
+    --arcade-ink: #0f172a;
+    --arcade-surface: #ffffff;
+    --arcade-canvas: #f2f6fc;
+    --arcade-indigo: #4f46e5;
+    --arcade-mint: #10b981;
+    --arcade-gold: #facc15;
+    --arcade-rose: #f43f5e;
+    --tier-basic: #16a34a;
+    --tier-advanced: #d97706;
+    --tier-expert: #e11d48;
+    --tier-master: #7c3aed;
+    --tier-remaster: #9333ea;
+    --tier-boss: #be123c;
+    --ease-arcade: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 禁止安卓 WebView 整页橡皮筋回弹拖动，并移除安卓点击时默认的蓝色高亮方框 */
 html, body {
     overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+}
+*, *::before, *::after {
+    -webkit-tap-highlight-color: transparent;
+}
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+select:focus:not(:focus-visible) {
+    outline: none;
 }
 
 /* 极简纯色滚动条 */
@@ -59,11 +86,42 @@ textarea::placeholder {
 .flat-btn {
     border: 1px solid rgba(15, 23, 42, 0.16);
     box-shadow: 0 2px 0 rgba(15, 23, 42, 0.12);
-    transition: transform 110ms ease, box-shadow 110ms ease, background-color 140ms ease;
+    transition: transform 150ms var(--ease-arcade), box-shadow 150ms var(--ease-arcade), background-color 150ms var(--ease-arcade), border-color 150ms var(--ease-arcade);
 }
 .flat-btn:active:not(:disabled) {
     transform: translateY(1px);
     box-shadow: 0 1px 0 rgba(15, 23, 42, 0.12);
+}
+
+/* 轻触觉反馈：通用按钮/标签微压感（零过冲） */
+.arcade-press {
+    transition: transform 150ms var(--ease-arcade), background-color 150ms var(--ease-arcade), border-color 150ms var(--ease-arcade), color 150ms var(--ease-arcade);
+}
+.arcade-press:active:not(:disabled) {
+    transform: translateY(1px) scale(0.985);
+}
+
+/* 统一弹窗底罩与外框（避开 Tailwind v3.3.3 非法透明度修饰符） */
+.arcade-backdrop {
+    background-color: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(3px);
+}
+.arcade-modal-shell {
+    border: 1.5px solid #cbd5e1;
+    box-shadow: 0 16px 36px rgba(15, 23, 42, 0.24), 0 2px 0 rgba(15, 23, 42, 0.10);
+}
+
+/* 周表单元格（跑图/周表切换网格）零过冲 150ms 悬停与点击微交互 */
+.week-grid-cell {
+    transition: transform 150ms var(--ease-arcade), box-shadow 150ms var(--ease-arcade), border-color 150ms var(--ease-arcade), background-color 150ms var(--ease-arcade);
+}
+.week-grid-cell:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 3px 0 rgba(15, 23, 42, 0.10);
+}
+.week-grid-cell:active {
+    transform: translateY(0) scale(0.985);
+    box-shadow: 0 1px 0 rgba(15, 23, 42, 0.08);
 }
 
 /* 异型街机几何体系：每个模块独立造型（八边形音符芯片 / 双切角仪表盘 / 斜切分栏 / 平行四边形遥测条） */
@@ -95,8 +153,9 @@ textarea::placeholder {
         -1.2px 0 0 #064e3b, 1.2px 0 0 #064e3b,
         0 2px 0 rgba(6, 78, 59, 0.45);
 }
+/* 降低轨道底条眩光饱和度，让彩色课程区间与薄荷绿进度条更突出耐看 */
 .track-road {
-    background: repeating-linear-gradient(90deg, #f59e0b 0 14px, #fde68a 14px 28px);
+    background: repeating-linear-gradient(90deg, #fbbf24 0 12px, #fef3c7 12px 24px);
 }
 .no-scrollbar::-webkit-scrollbar {
     display: none;
@@ -106,7 +165,7 @@ textarea::placeholder {
     scrollbar-width: none;
 }
 .q-mark-locked {
-    color: #f59e0b;
+    color: #d97706;
     text-shadow:
         -1px -1px 0 #1e293b, 1px -1px 0 #1e293b,
         -1px 1px 0 #1e293b, 1px 1px 0 #1e293b,
@@ -126,7 +185,14 @@ textarea::placeholder {
     transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .day-btn-label {
-    transition: color 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: color 150ms var(--ease-arcade), transform 150ms var(--ease-arcade);
+}
+@keyframes detailTabEnter {
+    0% { opacity: 0.25; transform: translateY(4px); }
+    100% { opacity: 1; transform: translateY(0); }
+}
+.detail-tab-enter {
+    animation: detailTabEnter 150ms var(--ease-arcade) both;
 }
 @keyframes runnerBob {
     0%, 100% { transform: translateY(0); }
@@ -136,11 +202,11 @@ textarea::placeholder {
     animation: runnerBob 1.35s ease-in-out infinite;
 }
 @keyframes popReward {
-    0% { transform: scale(0.94); opacity: 0; }
-    100% { transform: scale(1); opacity: 1; }
+    0% { transform: translateY(4px) scale(0.97); opacity: 0; }
+    100% { transform: translateY(0) scale(1); opacity: 1; }
 }
 .reward-pop {
-    animation: popReward 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: popReward 150ms var(--ease-arcade) both;
 }
 .hazard-stripe {
     background: repeating-linear-gradient(
@@ -155,4 +221,21 @@ textarea::placeholder {
 }
 .boss-pulse {
     animation: bossPulse 1.8s ease-in-out infinite;
+}
+
+/* 严格遵循系统减弱动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+    .detail-tab-enter,
+    .reward-pop,
+    .runner-bob,
+    .boss-pulse {
+        animation: none !important;
+    }
+    .flat-btn,
+    .arcade-press,
+    .week-grid-cell,
+    .day-slider-pill,
+    .day-btn-label {
+        transition: none !important;
+    }
 }

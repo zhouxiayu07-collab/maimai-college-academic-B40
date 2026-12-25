@@ -421,14 +421,57 @@ export function normalizeGrade(item) {
     };
 }
 
-const scoreOf = (g) => num(g.percentScore !== '' ? g.percentScore : g.score);
-const isPassed = (g) => g.gpa > 0 || scoreOf(g) >= 60;
+const FIVE_LEVEL_SCORE = {
+    '优': 95, '优秀': 95,
+    '良': 85, '良好': 85,
+    '中': 75, '中等': 75,
+    '及格': 65,
+    '不及格': 45,
+};
+
+const scoreOf = (g) => {
+    if (g.percentScore !== '' && g.percentScore != null && Number.isFinite(Number(g.percentScore))) {
+        return Number(g.percentScore);
+    }
+    const raw = String(g.score ?? '').trim();
+    if (raw !== '' && Number.isFinite(Number(raw))) return Number(raw);
+    if (raw in FIVE_LEVEL_SCORE) return FIVE_LEVEL_SCORE[raw];
+    return 0;
+};
+
+const isPfOrExempt = (g) => /^(通过|合格|不通过|不合格|免修|免考|缓考|缺考|取消|未录入|待录|无成绩|旷考)$/.test(String(g.score ?? '').trim())
+    && (g.percentScore === '' || g.percentScore == null);
+
+const isGpaCounted = (g) => {
+    const raw = String(g.score ?? '').trim();
+    if (g.credit <= 0) return false;
+    if (/^(缓考|缺考|免修|免考|取消|未录入|待录|无成绩|旷考)$/.test(raw)) return false;
+    // 纯二元 P/F（无百分制且无有效绩点）不计入 GPA 与加权分分母，避免拉低均分
+    if (/^(通过|合格|不通过|不合格)$/.test(raw) && !(g.gpa > 0) && (g.percentScore === '' || g.percentScore == null)) {
+        return false;
+    }
+    return (g.percentScore !== '' && g.percentScore != null && Number.isFinite(Number(g.percentScore)))
+        || (raw !== '' && Number.isFinite(Number(raw)))
+        || (raw in FIVE_LEVEL_SCORE)
+        || g.gpa > 0;
+};
+
+const isPassed = (g) => {
+    const raw = String(g.score ?? '').trim();
+    if (/^(通过|合格|免修|免考)$/.test(raw)) return true;
+    if (/^(不通过|不合格|缓考|缺考|取消|未录入|待录|无成绩|旷考|不及格)$/.test(raw)) return false;
+    return g.gpa > 0 || scoreOf(g) >= 60;
+};
 
 /**
  * 累计学分/加权平均分/GPA：
  * 同一门课有补考、重修时按课程号合并，优先取已通过记录中（重修 > 绩点 > 分数）最优的一条。
+ * 二元 P/F（通过/合格）计入已修学分，但不拉低加权平均分与 GPA。
  */
 export function calcCumulative(courses) {
+    if (!Array.isArray(courses) || courses.length === 0) {
+        return { totalCredit: 0, weightedScore: 0, gpa: 0 };
+    }
     const groups = new Map();
     for (const c of courses) {
         const key = c.courseId || c.courseName;
@@ -450,7 +493,7 @@ export function calcCumulative(courses) {
             return best;
         });
         if (isPassed(effective)) totalCredit += effective.credit;
-        if (effective.credit > 0) {
+        if (isGpaCounted(effective) && !isPfOrExempt(effective)) {
             scoreW += scoreOf(effective) * effective.credit;
             gpaW += effective.gpa * effective.credit;
             validCredit += effective.credit;
@@ -483,8 +526,10 @@ export function buildGradeReport(rawItems) {
     const semesters = [...groups.values()]
         .sort((a, b) => (num(b.yearCode) - num(a.yearCode)) || (termOrder(b.semesterCode) - termOrder(a.semesterCode)))
         .map(s => {
-            const credits = s.courses.reduce((t, c) => t + c.credit, 0);
-            const w = (fn) => credits ? Math.round(s.courses.reduce((t, c) => t + fn(c) * c.credit, 0) / credits * 100) / 100 : 0;
+            const credits = Math.round(s.courses.reduce((t, c) => t + (isPassed(c) ? c.credit : 0), 0) * 100) / 100;
+            const counted = s.courses.filter(c => isGpaCounted(c) && !isPfOrExempt(c));
+            const gpaCredits = counted.reduce((t, c) => t + c.credit, 0);
+            const w = (fn) => gpaCredits ? Math.round(counted.reduce((t, c) => t + fn(c) * c.credit, 0) / gpaCredits * 100) / 100 : 0;
             return {
                 title: s.title,
                 totalCredit: credits,
